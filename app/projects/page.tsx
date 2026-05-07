@@ -56,7 +56,7 @@ function EditModal({ project, onClose, onUpdated }: { project: Project; onClose:
           <div>
             <label className="text-xs font-medium text-gray-500">種別</label>
             <div className="flex gap-2 mt-1">
-              {(["client", "product"] as ProjectType[]).map((t) => (
+              {(["client", "product", "other"] as ProjectType[]).map((t) => (
                 <button key={t} type="button" onClick={() => setForm({ ...form, type: t })}
                   className={`flex-1 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                     form.type === t ? "bg-indigo-500 text-white border-indigo-500" : "bg-white text-gray-500 border-gray-200 hover:border-indigo-300"
@@ -172,7 +172,7 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <div>
             <label className="text-xs font-medium text-gray-500">種別</label>
             <div className="flex gap-2 mt-1">
-              {(["client", "product"] as ProjectType[]).map((t) => (
+              {(["client", "product", "other"] as ProjectType[]).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -302,6 +302,7 @@ export default function ProjectsPage() {
 
   const clients = projects.filter((p) => p.type === "client");
   const products = projects.filter((p) => p.type === "product");
+  const others = projects.filter((p) => p.type === "other");
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -325,7 +326,7 @@ export default function ProjectsPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-8">
-        {[{ label: "クライアント", list: clients }, { label: "商材", list: products }].map(({ label, list }) => (
+        {[{ label: "クライアント", list: clients }, { label: "商材", list: products }, { label: "その他", list: others }].map(({ label, list }) => (
           <section key={label}>
             <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">{label}</h2>
             {list.length === 0 ? (
