@@ -49,7 +49,7 @@ function EditModal({ project, onClose, onUpdated }: { project: Project; onClose:
               autoFocus
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); if (e.key === "Escape") onClose(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) handleSubmit(); if (e.key === "Escape") onClose(); }}
               className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
             />
           </div>
@@ -163,7 +163,7 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
               autoFocus
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); if (e.key === "Escape") onClose(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) handleSubmit(); if (e.key === "Escape") onClose(); }}
               placeholder="例: GMO, 株式トークン"
               className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
             />
