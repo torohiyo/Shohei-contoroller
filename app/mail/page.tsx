@@ -27,7 +27,13 @@ interface QAState {
 }
 
 interface ComposeState {
-  to: string;
+  to: string[];
+  toInput: string;
+  cc: string[];
+  ccInput: string;
+  bcc: string[];
+  bccInput: string;
+  showCcBcc: boolean;
   subject: string;
   notes: string;
   formality: number;
@@ -74,6 +80,57 @@ function formatDate(dateStr: string) {
   } catch { return dateStr; }
 }
 
+function EmailTagInput({
+  label, tags, inputValue, disabled, placeholder, onInputChange, onAdd, onRemove,
+}: {
+  label: string; tags: string[]; inputValue: string; disabled?: boolean;
+  placeholder?: string; onInputChange: (v: string) => void;
+  onAdd: (email: string) => void; onRemove: (i: number) => void;
+}) {
+  function tryAdd(val: string) {
+    const trimmed = val.trim().replace(/,\s*$/, "");
+    if (trimmed) onAdd(trimmed);
+  }
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter" || e.key === "Tab" || e.key === ",") {
+      e.preventDefault();
+      tryAdd(inputValue);
+    } else if (e.key === "Backspace" && !inputValue && tags.length > 0) {
+      onRemove(tags.length - 1);
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <label className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">{label}</label>
+      <div className={`flex flex-wrap gap-1.5 items-center border rounded-lg px-3 py-2 min-h-[38px] transition-shadow ${
+        disabled ? "bg-gray-50 border-gray-200" : "border-gray-200 bg-white focus-within:ring-2 focus-within:ring-indigo-400 focus-within:border-transparent"
+      }`}>
+        {tags.map((tag, i) => (
+          <span key={i} className="flex items-center gap-1 bg-indigo-50 text-indigo-700 text-xs font-medium rounded-full px-2.5 py-0.5 shrink-0">
+            {tag}
+            {!disabled && (
+              <button type="button" onClick={() => onRemove(i)} className="text-indigo-400 hover:text-red-400 leading-none text-sm">×</button>
+            )}
+          </span>
+        ))}
+        {!disabled ? (
+          <input
+            type="text"
+            value={inputValue}
+            onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={() => { if (inputValue.trim()) tryAdd(inputValue); }}
+            placeholder={tags.length === 0 ? placeholder : ""}
+            className="flex-1 min-w-[160px] text-sm focus:outline-none bg-transparent"
+          />
+        ) : tags.length === 0 ? (
+          <span className="text-gray-400 text-sm">{placeholder}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function FormalityRow({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
     <div className="flex items-center gap-2">
@@ -109,9 +166,9 @@ export default function MailPage() {
 
   // Compose tab state
   const [compose, setCompose] = useState<ComposeState>({
-    to: "", subject: "", notes: "", formality: 5,
-    generatedSubject: "", generatedBody: "",
-    step: "input", error: null,
+    to: [], toInput: "", cc: [], ccInput: "", bcc: [], bccInput: "",
+    showCcBcc: false, subject: "", notes: "", formality: 5,
+    generatedSubject: "", generatedBody: "", step: "input", error: null,
   });
 
   // ── Check tab handlers ────────────────────────────────────────────────────
@@ -232,13 +289,16 @@ export default function MailPage() {
   // ── Compose tab handlers ──────────────────────────────────────────────────
 
   async function generateEmail() {
-    if (!compose.to || !compose.notes) return;
-    setCompose((p) => ({ ...p, step: "generating", error: null }));
+    const finalTo = compose.toInput.trim()
+      ? [...compose.to, compose.toInput.trim()]
+      : compose.to;
+    if (finalTo.length === 0 || !compose.notes) return;
+    setCompose((p) => ({ ...p, to: finalTo, toInput: "", step: "generating", error: null }));
     try {
       const res = await fetch("/api/gmail/compose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: compose.to, subject: compose.subject, notes: compose.notes, formality: compose.formality }),
+        body: JSON.stringify({ to: finalTo, subject: compose.subject, notes: compose.notes, formality: compose.formality }),
       });
       const text = await res.text();
       let data: any;
@@ -256,7 +316,13 @@ export default function MailPage() {
       const res = await fetch("/api/gmail/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: compose.to, subject: compose.generatedSubject, body: compose.generatedBody }),
+        body: JSON.stringify({
+          to: compose.to,
+          cc: compose.cc.length > 0 ? compose.cc : undefined,
+          bcc: compose.bcc.length > 0 ? compose.bcc : undefined,
+          subject: compose.generatedSubject,
+          body: compose.generatedBody,
+        }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
@@ -267,7 +333,7 @@ export default function MailPage() {
   }
 
   function resetCompose() {
-    setCompose({ to: "", subject: "", notes: "", formality: 5, generatedSubject: "", generatedBody: "", step: "input", error: null });
+    setCompose({ to: [], toInput: "", cc: [], ccInput: "", bcc: [], bccInput: "", showCcBcc: false, subject: "", notes: "", formality: 5, generatedSubject: "", generatedBody: "", step: "input", error: null });
   }
 
   if (!session) return <div className="min-h-screen flex items-center justify-center text-gray-400 text-sm">ログインが必要です</div>;
@@ -462,7 +528,9 @@ export default function MailPage() {
                 </svg>
               </div>
               <p className="text-sm font-semibold text-gray-800">送信しました</p>
-              <p className="text-xs text-gray-400">宛先: {compose.to}</p>
+              <p className="text-xs text-gray-400">宛先: {compose.to.join(", ")}</p>
+              {compose.cc.length > 0 && <p className="text-xs text-gray-400">CC: {compose.cc.join(", ")}</p>}
+              {compose.bcc.length > 0 && <p className="text-xs text-gray-400">BCC: {compose.bcc.join(", ")}</p>}
               <button onClick={resetCompose}
                 className="text-xs text-indigo-500 hover:text-indigo-700 border border-indigo-200 rounded-lg px-4 py-2 transition-colors">
                 新しいメールを作成
@@ -471,16 +539,50 @@ export default function MailPage() {
           ) : (
             <div className="bg-white rounded-xl shadow-sm overflow-hidden">
               <div className="px-4 py-4 space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">宛先</label>
-                  <input
-                    type="email"
-                    value={compose.to}
-                    onChange={(e) => setCompose((p) => ({ ...p, to: e.target.value }))}
-                    placeholder="example@company.com"
+                <div className="space-y-2">
+                  <EmailTagInput
+                    label="宛先 (To)"
+                    tags={compose.to}
+                    inputValue={compose.toInput}
                     disabled={compose.step !== "input"}
-                    className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+                    placeholder="example@company.com — Enter/Tab/カンマで追加"
+                    onInputChange={(v) => setCompose((p) => ({ ...p, toInput: v }))}
+                    onAdd={(email) => setCompose((p) => ({ ...p, to: [...p.to, email], toInput: "" }))}
+                    onRemove={(i) => setCompose((p) => ({ ...p, to: p.to.filter((_, idx) => idx !== i) }))}
                   />
+                  {compose.step === "input" && !compose.showCcBcc && (
+                    <button
+                      type="button"
+                      onClick={() => setCompose((p) => ({ ...p, showCcBcc: true }))}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-600 transition-colors"
+                    >
+                      CC / BCC を追加
+                    </button>
+                  )}
+                  {compose.showCcBcc && (
+                    <>
+                      <EmailTagInput
+                        label="CC"
+                        tags={compose.cc}
+                        inputValue={compose.ccInput}
+                        disabled={compose.step !== "input"}
+                        placeholder="cc@example.com"
+                        onInputChange={(v) => setCompose((p) => ({ ...p, ccInput: v }))}
+                        onAdd={(email) => setCompose((p) => ({ ...p, cc: [...p.cc, email], ccInput: "" }))}
+                        onRemove={(i) => setCompose((p) => ({ ...p, cc: p.cc.filter((_, idx) => idx !== i) }))}
+                      />
+                      <EmailTagInput
+                        label="BCC"
+                        tags={compose.bcc}
+                        inputValue={compose.bccInput}
+                        disabled={compose.step !== "input"}
+                        placeholder="bcc@example.com"
+                        onInputChange={(v) => setCompose((p) => ({ ...p, bccInput: v }))}
+                        onAdd={(email) => setCompose((p) => ({ ...p, bcc: [...p.bcc, email], bccInput: "" }))}
+                        onRemove={(i) => setCompose((p) => ({ ...p, bcc: p.bcc.filter((_, idx) => idx !== i) }))}
+                      />
+                    </>
+                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -519,7 +621,7 @@ export default function MailPage() {
                 {compose.step === "input" && (
                   <button
                     onClick={generateEmail}
-                    disabled={!compose.to || !compose.notes}
+                    disabled={(compose.to.length === 0 && !compose.toInput.trim()) || !compose.notes}
                     className="w-full text-sm text-white bg-indigo-500 hover:bg-indigo-600 rounded-lg py-2.5 transition-colors disabled:opacity-40 font-medium">
                     メール文を生成
                   </button>

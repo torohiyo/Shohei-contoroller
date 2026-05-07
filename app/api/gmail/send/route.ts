@@ -23,9 +23,17 @@ function mimeSubject(subject: string): string {
   return subject;
 }
 
+function joinAddrs(val: string | string[] | undefined): string | undefined {
+  if (!val) return undefined;
+  if (Array.isArray(val)) return val.length > 0 ? val.join(", ") : undefined;
+  return val || undefined;
+}
+
 function buildRaw(params: {
   from: string;
   to: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   body: string;
   inReplyTo?: string;
@@ -34,11 +42,15 @@ function buildRaw(params: {
   const lines = [
     `From: ${params.from}`,
     `To: ${params.to}`,
+  ];
+  if (params.cc) lines.push(`Cc: ${params.cc}`);
+  if (params.bcc) lines.push(`Bcc: ${params.bcc}`);
+  lines.push(
     `Subject: ${mimeSubject(params.subject)}`,
     `MIME-Version: 1.0`,
     `Content-Type: text/plain; charset=UTF-8`,
     `Content-Transfer-Encoding: 8bit`,
-  ];
+  );
   if (params.inReplyTo) lines.push(`In-Reply-To: ${params.inReplyTo}`);
   if (params.references) lines.push(`References: ${params.references}`);
   lines.push("", params.body);
@@ -58,7 +70,10 @@ export async function POST(req: Request) {
   if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const token = session.accessToken as string;
-  const { to, subject, body, originalMessageId } = await req.json();
+  const { to: toRaw, cc: ccRaw, bcc: bccRaw, subject, body, originalMessageId } = await req.json();
+  const to = joinAddrs(toRaw) ?? "";
+  const cc = joinAddrs(ccRaw);
+  const bcc = joinAddrs(bccRaw);
 
   const FROM = "shohei.matsumoto@pacific-meta.co.jp";
 
@@ -76,7 +91,7 @@ export async function POST(req: Request) {
     } catch { /* 返信スレッド情報取得失敗は無視して新規送信にフォールバック */ }
   }
 
-  const raw = buildRaw({ from: FROM, to, subject, body, inReplyTo, references });
+  const raw = buildRaw({ from: FROM, to, cc, bcc, subject, body, inReplyTo, references });
 
   try {
     const result = await gmailFetch(token, "/messages/send", {

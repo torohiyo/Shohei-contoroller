@@ -23,7 +23,8 @@ export async function POST(req: Request) {
   if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!process.env.OPENROUTER_API_KEY) return NextResponse.json({ error: "OPENROUTER_API_KEY が設定されていません" }, { status: 500 });
 
-  const { to, subject, notes, formality = 5 } = await req.json();
+  const { to: toRaw, subject, notes, formality = 5 } = await req.json();
+  const to = Array.isArray(toRaw) ? toRaw.join(", ") : (toRaw ?? "");
 
   const client = new OpenAI({
     apiKey: process.env.OPENROUTER_API_KEY,
