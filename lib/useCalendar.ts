@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 export interface CalendarEvent {
   id: string;
@@ -11,7 +11,7 @@ export interface CalendarEvent {
 }
 
 export interface CalendarTaskEvent extends CalendarEvent {
-  cleanTitle: string; // [task]を除いたタイトル
+  cleanTitle: string;
 }
 
 function isTaskEvent(title: string) {
@@ -22,32 +22,41 @@ function cleanTitle(title: string) {
   return title.replace(/\[task\]/gi, "").trim();
 }
 
-export function useCalendar() {
+export function useCalendar(isoDate?: string) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [taskEvents, setTaskEvents] = useState<CalendarTaskEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // クライアントのローカル日付を "YYYY-MM-DD" 形式でAPIに渡す（タイムゾーンずれ防止）
-    const localDate = new Date().toLocaleDateString("en-CA"); // en-CA → "YYYY-MM-DD"
-    fetch(`/api/calendar?date=${localDate}`)
+  const fetchEvents = useCallback(() => {
+    // クライアントのローカル日付を渡してタイムゾーンずれを防止
+    const date = isoDate ?? new Date().toLocaleDateString("en-CA");
+    fetch(`/api/calendar?date=${date}`)
       .then((r) => {
         if (!r.ok) throw new Error("Failed to fetch");
         return r.json();
       })
       .then((data) => {
-        const all: CalendarEvent[] = data.events;
+        const all: CalendarEvent[] = data.events ?? [];
         setEvents(all.filter((e) => !isTaskEvent(e.title)));
         setTaskEvents(
           all
             .filter((e) => isTaskEvent(e.title))
             .map((e) => ({ ...e, cleanTitle: cleanTitle(e.title) }))
         );
+        setError(null);
       })
       .catch(() => setError("カレンダーの取得に失敗しました"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [isoDate]);
 
-  return { events, taskEvents, loading, error };
+  useEffect(() => {
+    setLoading(true);
+    fetchEvents();
+    // 5分ごとに自動リフレッシュ
+    const id = setInterval(fetchEvents, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [fetchEvents]);
+
+  return { events, taskEvents, loading, error, refresh: fetchEvents };
 }

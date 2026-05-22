@@ -1,10 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 
 function client() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")
+    .replace(/\/rest\/v1\/?$/, "")
+    .replace(/\/$/, "");
+  return createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 }
 
 export const kv = {

@@ -10,6 +10,7 @@ export interface Todo {
   priority: Priority;
   deadline?: string;
   note?: string;
+  project_id?: string;
   createdAt: string;
 }
 

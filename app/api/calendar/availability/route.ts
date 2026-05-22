@@ -1,6 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { google } from "googleapis";
 
 export const maxDuration = 30;
 
@@ -8,12 +9,11 @@ const WORK_START = 9 * 60;   // 9:00 in minutes
 const WORK_END = 19 * 60;    // 19:00 in minutes
 const MIN_SLOT = 30;
 const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
-const JST = 9 * 60 * 60 * 1000;
+const JST_OFFSET = 9 * 60 * 60 * 1000;
 
 function jst(utc: Date) {
-  const d = new Date(utc.getTime() + JST);
+  const d = new Date(utc.getTime() + JST_OFFSET);
   return {
-    year: d.getUTCFullYear(),
     month: d.getUTCMonth() + 1,
     day: d.getUTCDate(),
     dow: d.getUTCDay(),
@@ -30,18 +30,24 @@ export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const token = session.accessToken as string;
+  const auth = new google.auth.OAuth2();
+  auth.setCredentials({ access_token: session.accessToken as string });
+  const calendar = google.calendar({ version: "v3", auth });
+
   const now = new Date();
   const timeMin = now.toISOString();
   const timeMax = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000).toISOString();
 
   try {
-    const res = await fetch(
-      `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime&maxResults=200`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    const data = await res.json();
-    const events: any[] = data.items ?? [];
+    const res = await calendar.events.list({
+      calendarId: "primary",
+      timeMin,
+      timeMax,
+      singleEvents: true,
+      orderBy: "startTime",
+      maxResults: 250,
+    });
+    const events = res.data.items ?? [];
 
     // Build busy map by date key
     const busy: Record<string, { start: number; end: number }[]> = {};
@@ -55,8 +61,8 @@ export async function GET() {
       const e = jst(new Date(endDt));
       if (!busy[s.key]) busy[s.key] = [];
       busy[s.key].push({
-        start: s.minutes,
-        end: e.key === s.key ? e.minutes : WORK_END,
+        start: Math.max(s.minutes, WORK_START),
+        end: e.key === s.key ? Math.min(e.minutes, WORK_END) : WORK_END,
       });
     }
 

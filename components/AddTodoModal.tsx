@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Category, Priority, RecurringType,
   CATEGORY_COLOR, CATEGORY_LABEL, PRIORITY_LABEL,
   RECURRING_LABEL,
 } from "@/lib/types";
+import { Project } from "@/lib/projectTypes";
 import { slotToTime, timeToSlot, parseDateInput, formatDateLabel, buildDeadlineISO } from "@/lib/deadline";
 import { useCustomSuggestions } from "@/lib/useCustomSuggestions";
 
@@ -20,6 +21,7 @@ interface AddParams {
   priority: Priority;
   deadline?: string;
   note?: string;
+  project_id?: string;
   recurring?: {
     type: RecurringType;
     weekDays?: number[];
@@ -31,18 +33,21 @@ interface AddParams {
 interface Props {
   onAdd: (params: AddParams) => void;
   onClose: () => void;
+  projects?: Project[];
 }
 
-export default function AddTodoModal({ onAdd, onClose }: Props) {
+export default function AddTodoModal({ onAdd, onClose, projects }: Props) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<Category>("work");
   const [priority, setPriority] = useState<Priority>("medium");
   const [note, setNote] = useState("");
+  const [projectId, setProjectId] = useState<string | undefined>(undefined);
 
   const [deadlineDate, setDeadlineDate] = useState<Date>(new Date());
-  const [timeSlot, setTimeSlot] = useState(47);
+  const [timeSlot, setTimeSlot] = useState(42); // work default: 21:00
   const [dateInput, setDateInput] = useState("");
-  const [manualTime, setManualTime] = useState("");
+  const [manualTime, setManualTime] = useState("21:00");
+  const [mtgWarning, setMtgWarning] = useState<string | null>(null);
 
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringType, setRecurringType] = useState<RecurringType>("daily");
@@ -50,6 +55,35 @@ export default function AddTodoModal({ onAdd, onClose }: Props) {
   const [monthDay, setMonthDay] = useState(new Date().getDate());
 
   const { suggestions } = useCustomSuggestions();
+
+  // MTG check: fetch calendar events for the deadline date
+  useEffect(() => {
+    if (isRecurring) { setMtgWarning(null); return; }
+    const y = deadlineDate.getFullYear();
+    const m = String(deadlineDate.getMonth() + 1).padStart(2, "0");
+    const d = String(deadlineDate.getDate()).padStart(2, "0");
+    fetch(`/api/calendar?date=${y}-${m}-${d}`)
+      .then((r) => r.json())
+      .then((data) => {
+        const evts: Array<{ title: string; start: string; isAllDay: boolean }> = data.events ?? [];
+        const mtgs = evts.filter((e) => !e.isAllDay && !e.title.startsWith("[task]"));
+        if (mtgs.length === 0) { setMtgWarning(null); return; }
+        const first = mtgs[0];
+        const t = new Date(first.start);
+        const hh = String(t.getHours()).padStart(2, "0");
+        const mm = String(t.getMinutes()).padStart(2, "0");
+        setMtgWarning(`当日 ${hh}:${mm}「${first.title}」があります。それまでに完了することをおすすめします`);
+      })
+      .catch(() => setMtgWarning(null));
+  }, [deadlineDate, isRecurring]);
+
+  function handleCategoryChange(c: Category) {
+    setCategory(c);
+    if (c === "work") {
+      setTimeSlot(42);
+      setManualTime(slotToTime(42));
+    }
+  }
 
   function commitDateInput() {
     if (!dateInput.trim()) return;
@@ -82,6 +116,7 @@ export default function AddTodoModal({ onAdd, onClose }: Props) {
       priority,
       deadline,
       note,
+      project_id: projectId,
       recurring: isRecurring ? {
         type: recurringType,
         weekDays: (recurringType === "weekly" || recurringType === "biweekly") ? weekDays : undefined,
@@ -115,7 +150,7 @@ export default function AddTodoModal({ onAdd, onClose }: Props) {
                 const col = CATEGORY_COLOR[c];
                 const active = category === c;
                 return (
-                  <button key={c} type="button" onClick={() => setCategory(c)}
+                  <button key={c} type="button" onClick={() => handleCategoryChange(c)}
                     className={`py-2 rounded-xl border-2 text-xs font-semibold transition-colors ${active ? `${col.bg} ${col.text} ${col.border}` : "border-gray-200 text-gray-400"}`}>
                     {CATEGORY_LABEL[c]}
                   </button>
@@ -164,6 +199,38 @@ export default function AddTodoModal({ onAdd, onClose }: Props) {
               ))}
             </div>
           </div>
+
+          {/* プロジェクト */}
+          {projects && projects.length > 0 && (
+            <div>
+              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide block mb-1.5">プロジェクト（任意）</label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setProjectId(undefined)}
+                  className={`px-3 py-1.5 rounded-xl border-2 text-xs font-semibold transition-colors ${!projectId ? "border-indigo-400 bg-indigo-50 text-indigo-600" : "border-gray-200 text-gray-400 hover:border-gray-300"}`}
+                >
+                  なし
+                </button>
+                {projects.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setProjectId(p.id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-semibold transition-colors"
+                    style={
+                      projectId === p.id
+                        ? { borderColor: p.color, backgroundColor: p.color + "18", color: p.color }
+                        : { borderColor: "#e5e7eb", color: "#6b7280" }
+                    }
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 定期タスク */}
           <div>
@@ -223,6 +290,12 @@ export default function AddTodoModal({ onAdd, onClose }: Props) {
             <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide block mb-2">
               {isRecurring ? "デッドライン（時刻）" : "デッドライン"}
             </label>
+            {mtgWarning && (
+              <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2 text-xs text-amber-700">
+                <span className="mt-0.5">⚠️</span>
+                <span>{mtgWarning}</span>
+              </div>
+            )}
             <div className="border border-gray-200 rounded-xl p-4 bg-gray-50 space-y-3">
               {!isRecurring && (
                 <div className="flex items-center gap-2">

@@ -360,36 +360,44 @@ export default function ProjectsPage() {
                       <p className="text-xs text-gray-300 mt-1">
                         {new Date(p.created_at).toLocaleDateString("ja-JP")}
                       </p>
-                      {/* action buttons */}
-                      <div className="flex gap-2 mt-2.5">
-                        <button
-                          onClick={() => setEditingProject(p)}
-                          className="flex items-center gap-1 text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors"
-                        >
-                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                          </svg>
-                          編集
-                        </button>
-                        <button
-                          onClick={() => router.push(`/projects/${p.id}`)}
-                          className="flex items-center gap-1 text-xs text-white bg-indigo-500 hover:bg-indigo-600 rounded-lg px-2.5 py-1 transition-colors"
-                        >
-                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                          </svg>
-                          チャット
-                        </button>
+                      {/* 4 navigation buttons */}
+                      <div className="grid grid-cols-2 gap-1.5 mt-2.5">
+                        {([
+                          { label: "チャット", tab: "chat" },
+                          { label: "WBS", tab: "wbs" },
+                          { label: "資料", tab: "resources" },
+                          { label: "コンテキスト", tab: "context" },
+                        ] as const).map(({ label, tab }) => (
+                          <button
+                            key={tab}
+                            onClick={() => router.push(`/projects/${p.id}?tab=${tab}`)}
+                            className="text-xs text-gray-600 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 hover:bg-indigo-50 rounded-lg px-2 py-1.5 transition-colors text-center font-medium"
+                          >
+                            {label}
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); deleteProject(p.id); }}
-                      className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition-all shrink-0 mt-0.5"
-                    >
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
+                    <div className="flex flex-col items-center gap-1 opacity-0 group-hover:opacity-100 transition-all shrink-0 mt-0.5">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setEditingProject(p); }}
+                        className="text-gray-300 hover:text-indigo-400 transition-colors"
+                        title="編集"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); deleteProject(p.id); }}
+                        className="text-gray-300 hover:text-red-400 transition-colors"
+                        title="削除"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

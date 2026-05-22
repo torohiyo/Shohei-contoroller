@@ -51,6 +51,15 @@ export interface ProjectContext {
   updated_at: string;
 }
 
+export interface ProjectResource {
+  id: string;
+  project_id: string;
+  url: string;
+  title?: string | null;
+  summary?: string | null;
+  created_at: string;
+}
+
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
   client: "クライアント",
   product: "商材",

@@ -1,34 +1,72 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { useTodos } from "@/lib/useTodos";
 import { useCalendar } from "@/lib/useCalendar";
 import { useRecurringTasks } from "@/lib/useRecurringTasks";
 import { Category, Priority } from "@/lib/types";
+import { Project } from "@/lib/projectTypes";
 import TodoItem from "@/components/TodoItem";
 import AddTodoModal from "@/components/AddTodoModal";
 import ShoppingList from "@/components/ShoppingList";
 import { buildDeadlineISO } from "@/lib/deadline";
 
+
+const DAY_SHORT = ["日", "月", "火", "水", "木", "金", "土"];
+
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 }
 
-function todayLabel() {
-  return new Date().toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" });
+function toDateKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function toIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function getWeekStart(date: Date): Date {
+  const d = new Date(date);
+  const day = d.getDay();
+  d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function dateLabel(date: Date) {
+  return date.toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" });
 }
 
 export default function Home() {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const { todos, addTodo, toggleTodo, deleteTodo, syncFromCalendar, completionRate, overdueCount } = useTodos();
-  const { events, taskEvents, loading: calLoading } = useCalendar();
+
+  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()));
+
+  const dateKey = toDateKey(selectedDate);
+  const isoDate = toIsoDate(selectedDate);
+  const todayKey = toDateKey(new Date());
+  const isViewingToday = dateKey === todayKey;
+
+  const { todos, addTodo, toggleTodo, deleteTodo, syncFromCalendar, relinkTodoToCalEvent, relinkTodoByIdToCalEvent, updateTodo, completionRate, overdueCount } = useTodos(dateKey);
+  const { events, taskEvents, loading: calLoading, refresh: refreshCalendar } = useCalendar(isoDate);
   const { addRecurring, getTodayPending, markGenerated } = useRecurringTasks();
   const [showModal, setShowModal] = useState(false);
   const [, setTick] = useState(0);
   const [notifState, setNotifState] = useState<"enabled" | "disabled">("disabled");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [wbsProjectMap, setWbsProjectMap] = useState<Record<string, string>>({});
+  const gcSyncedRef = useRef(new Set<string>());
 
   const checkNotifState = useCallback(async () => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
@@ -73,8 +111,29 @@ export default function Home() {
     navigator.serviceWorker.register("/sw.js").then(() => checkNotifState());
   }, [checkNotifState]);
 
-  // 定期タスクの自動追加
   useEffect(() => {
+    fetch("/api/projects")
+      .then((r) => r.json())
+      .then((data) => { if (Array.isArray(data)) setProjects(data); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/projects/today-tasks")
+      .then((r) => r.json())
+      .then((data: Array<{ id: string; project_id: string }>) => {
+        if (!Array.isArray(data)) return;
+        const map: Record<string, string> = {};
+        data.forEach((t) => { map[`proj-${t.id}`] = t.project_id; });
+        setWbsProjectMap(map);
+      })
+      .catch(() => {});
+  }, []);
+
+
+  // 定期タスクの自動追加（今日表示時のみ）
+  useEffect(() => {
+    if (!isViewingToday) return;
     const pending = getTodayPending();
     if (pending.length === 0) return;
     pending.forEach((rt) => {
@@ -84,14 +143,62 @@ export default function Home() {
       addTodo({ title: rt.title, category: rt.category, priority: rt.priority, deadline, note: rt.note });
     });
     markGenerated(pending.map((t) => t.id));
-  }, [getTodayPending, markGenerated, addTodo]);
+  }, [isViewingToday, getTodayPending, markGenerated, addTodo]);
 
   useEffect(() => {
-    if (calLoading || taskEvents.length === 0) return;
+    if (!isViewingToday || calLoading || taskEvents.length === 0) return;
     syncFromCalendar(
       taskEvents.map((e) => ({ id: e.id, title: e.cleanTitle, deadline: e.end }))
     );
-  }, [calLoading, taskEvents, syncFromCalendar]);
+  }, [isViewingToday, calLoading, taskEvents, syncFromCalendar]);
+
+  // GCに未登録のタスクを自動同期（カレンダー初回ロード完了後に実行してレースコンディション回避）
+  useEffect(() => {
+    if (!isViewingToday || todos.length === 0 || calLoading) return;
+    const unlinked = todos.filter(
+      (t) => t.status === "pending" && !t.id.startsWith("cal-") && !gcSyncedRef.current.has(t.id)
+    );
+    if (unlinked.length === 0) return;
+    unlinked.forEach((todo) => {
+      gcSyncedRef.current.add(todo.id);
+      fetch("/api/calendar/create-event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: todo.title, deadline: todo.deadline, note: todo.note, category: todo.category }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.id) {
+            relinkTodoByIdToCalEvent(todo.id, d.id);
+            gcSyncedRef.current.delete(todo.id);
+            gcSyncedRef.current.add(`cal-${d.id}`);
+          }
+        })
+        .catch(() => gcSyncedRef.current.delete(todo.id));
+    });
+  }, [isViewingToday, todos, calLoading, relinkTodoByIdToCalEvent]);
+
+  // タスク編集時にGCも同期更新
+  const handleUpdateTodo = useCallback(
+    (id: string, updates: Partial<{ title: string; deadline: string }>) => {
+      updateTodo(id, updates);
+      if (!id.startsWith("cal-")) return;
+      const gcEventId = id.slice(4); // "cal-" を除いたGCイベントID
+      const todo = todos.find((t) => t.id === id);
+      if (!todo) return;
+      fetch(`/api/calendar/events/${gcEventId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: updates.title ?? todo.title,
+          deadline: updates.deadline ?? todo.deadline,
+          note: todo.note,
+          category: todo.category,
+        }),
+      }).then(() => refreshCalendar()).catch(() => {});
+    },
+    [todos, updateTodo, refreshCalendar]
+  );
 
   useEffect(() => {
     if (overdueCount === 0) return;
@@ -105,8 +212,12 @@ export default function Home() {
     }
   }, [overdueCount]);
 
-  const pending = todos.filter((t) => t.status === "pending");
-  const completed = todos.filter((t) => t.status === "completed");
+
+  const enriched = todos.map((t) =>
+    !t.project_id && wbsProjectMap[t.id] ? { ...t, project_id: wbsProjectMap[t.id] } : t
+  );
+  const pending = enriched.filter((t) => t.status === "pending");
+  const completed = enriched.filter((t) => t.status === "completed");
   const healthPct = Math.round(completionRate * 100);
   const healthColor = healthPct >= 70 ? "bg-emerald-400" : healthPct >= 40 ? "bg-amber-400" : "bg-red-400";
 
@@ -140,59 +251,118 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div>
-            <h1 className="text-base font-bold text-gray-900">Shohei Controller</h1>
-            <p className="text-xs text-gray-400">{todayLabel()}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-xs text-gray-400">体力</p>
-              <div className="flex items-center gap-1.5">
-                <div className="w-20 h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ${healthColor}`}
-                    style={{ width: `${healthPct}%` }}
-                  />
+        <div className="max-w-5xl mx-auto px-4">
+          {/* ロゴ行 */}
+          <div className="flex items-center justify-between py-3 border-b border-gray-50">
+            <button onClick={() => router.push("/")} className="block">
+              <img src="/logo.png" alt="Shohei's Controller" className="h-12 w-auto" />
+            </button>
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <p className="text-xs text-gray-400">体力</p>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-20 h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-700 ${healthColor}`}
+                      style={{ width: `${healthPct}%` }}
+                    />
+                  </div>
+                  <span className="text-xs font-bold text-gray-500">{healthPct}%</span>
                 </div>
-                <span className="text-xs font-bold text-gray-500">{healthPct}%</span>
               </div>
+              <button onClick={() => signOut()} className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                ログアウト
+              </button>
             </div>
-            <button onClick={() => router.push("/mail")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1.5 transition-colors">
+          </div>
+          {/* ナビ行 */}
+          <div className="flex items-center gap-2 py-1.5 overflow-x-auto">
+            <span className="text-xs text-gray-400 shrink-0 mr-1">{dateLabel(selectedDate)}</span>
+            <div className="w-px h-3 bg-gray-200 shrink-0" />
+            <button onClick={() => router.push("/projects")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
+              PJ
+            </button>
+            <button onClick={() => router.push("/mail")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
               メール
             </button>
             <button onClick={toggleNotification}
               title={notifState === "enabled" ? "通知オン（クリックでオフ）" : "通知をオンにする"}
-              className={`w-8 h-8 flex items-center justify-center rounded-lg border transition-colors ${notifState === "enabled" ? "border-indigo-300 bg-indigo-50 text-indigo-500" : "border-gray-200 text-gray-400 hover:text-indigo-500 hover:border-indigo-300"}`}>
-              <svg className="w-4 h-4" fill={notifState === "enabled" ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${notifState === "enabled" ? "border-indigo-300 bg-indigo-50 text-indigo-500" : "border-gray-200 text-gray-400 hover:text-indigo-500 hover:border-indigo-300"}`}>
+              <svg className="w-3.5 h-3.5" fill={notifState === "enabled" ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
               </svg>
             </button>
-            <button onClick={() => router.push("/schedule")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1.5 transition-colors">
+            <button onClick={() => router.push("/schedule")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
               空き時間
             </button>
-            <button onClick={() => router.push("/manage")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1.5 transition-colors">
+            <button onClick={() => router.push("/manage")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
               サジェスト管理
             </button>
-            <button onClick={() => signOut()} className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
-              ログアウト
+            <button onClick={() => router.push("/research")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
+              リサーチ
             </button>
           </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-5">
+        {/* 週ストリップ */}
+        <div className="bg-white rounded-xl shadow-sm p-2 mb-5 flex items-center gap-1">
+          <button
+            onClick={() => setWeekStart((d) => addDays(d, -7))}
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition-colors shrink-0"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div className="flex-1 grid grid-cols-7 gap-0.5">
+            {Array.from({ length: 7 }, (_, i) => {
+              const day = addDays(weekStart, i);
+              const dKey = toDateKey(day);
+              const isSelected = dKey === dateKey;
+              const isTodayDay = dKey === todayKey;
+              return (
+                <button
+                  key={i}
+                  onClick={() => setSelectedDate(new Date(day))}
+                  className={`flex flex-col items-center py-1.5 rounded-lg transition-colors ${
+                    isSelected
+                      ? "bg-indigo-500 text-white"
+                      : isTodayDay
+                      ? "bg-indigo-50 text-indigo-600"
+                      : "hover:bg-gray-50 text-gray-600"
+                  }`}
+                >
+                  <span className="text-xs leading-none mb-1 opacity-70">{DAY_SHORT[day.getDay()]}</span>
+                  <span className="text-sm font-bold leading-none">{day.getDate()}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            onClick={() => setWeekStart((d) => addDays(d, 7))}
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition-colors shrink-0"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+
         <div className="flex gap-5 items-start">
 
           {/* 左: カレンダー + タスク */}
           <div className="flex-1 min-w-0 space-y-5">
             <section>
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">今日の予定</h2>
+              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">
+                {isViewingToday ? "今日の予定" : `${dateLabel(selectedDate)}の予定`}
+              </h2>
               <div className="bg-white rounded-xl shadow-sm overflow-hidden">
                 {calLoading ? (
                   <p className="text-sm text-gray-400 px-4 py-3">読み込み中...</p>
                 ) : events.length === 0 ? (
-                  <p className="text-sm text-gray-400 px-4 py-3">今日の予定はありません</p>
+                  <p className="text-sm text-gray-400 px-4 py-3">予定はありません</p>
                 ) : (
                   events.map((ev, i) => (
                     <div key={ev.id} className={`flex items-center gap-3 px-4 py-3 ${i > 0 ? "border-t border-gray-50" : ""}`}>
@@ -212,7 +382,8 @@ export default function Home() {
             <section>
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                  今日のタスク{overdueCount > 0 && <span className="ml-1.5 text-red-500">{overdueCount}件期限切れ</span>}
+                  {isViewingToday ? "今日のタスク" : `${dateLabel(selectedDate)}のタスク`}
+                  {overdueCount > 0 && <span className="ml-1.5 text-red-500">{overdueCount}件期限切れ</span>}
                 </h2>
                 <button
                   onClick={() => setShowModal(true)}
@@ -226,13 +397,13 @@ export default function Home() {
 
               <div className="space-y-2">
                 {pending.map((todo) => (
-                  <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} />
+                  <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
                 ))}
                 {completed.length > 0 && (
                   <div className="space-y-2 pt-2">
                     <p className="text-xs text-gray-400 px-1">完了 {completed.length}件</p>
                     {completed.map((todo) => (
-                      <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} />
+                      <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
                     ))}
                   </div>
                 )}
@@ -254,6 +425,7 @@ export default function Home() {
 
       {showModal && (
         <AddTodoModal
+          projects={projects}
           onAdd={(p) => {
             if (p.recurring) {
               addRecurring({
@@ -267,13 +439,27 @@ export default function Home() {
                 note: p.note,
               });
             }
+            const deadline = p.deadline ?? (p.recurring?.deadlineTimeSlot !== undefined ? buildDeadlineISO(new Date(), p.recurring.deadlineTimeSlot) : undefined);
             // 定期タスクでも今日分はすぐ追加
-            addTodo({
+            const newId = addTodo({
               title: p.title,
               category: p.category as Category,
               priority: p.priority as Priority,
-              deadline: p.deadline ?? (p.recurring?.deadlineTimeSlot !== undefined ? buildDeadlineISO(new Date(), p.recurring.deadlineTimeSlot) : undefined),
+              deadline,
               note: p.note,
+              project_id: p.project_id,
+            });
+            // GC同期effectが二重登録しないようIDを事前にマーク
+            gcSyncedRef.current.add(newId);
+            fetch("/api/calendar/create-event", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: p.title, deadline, note: p.note, category: p.category }),
+            }).then((r) => r.json()).then((d) => {
+              if (d.id) {
+                relinkTodoToCalEvent(p.title, d.id);
+                refreshCalendar();
+              }
             });
           }}
           onClose={() => setShowModal(false)}
