@@ -241,7 +241,7 @@ export default function Home() {
 
       <main className="max-w-5xl mx-auto px-4 py-5">
         {/* ゼロ摩擦キャプチャ（今日表示時のみ） */}
-        {isViewingToday && <CaptureBox onCaptured={() => refresh()} />}
+        {isViewingToday && <CaptureBox onCaptured={() => refresh()} projects={projects} />}
 
         {/* 週ストリップ */}
         <div className="bg-white rounded-xl shadow-sm p-2 mb-5 flex items-center gap-1">
@@ -291,6 +291,7 @@ export default function Home() {
         {isViewingToday && nowPick && (
           <NowCard
             pick={nowPick}
+            projectName={projects.find((p) => p.id === nowPick.todo.project_id)?.name}
             onComplete={(id) => { toggleTodo(id); setSkipIds(new Set()); }}
             onSkip={(id) => setSkipIds((prev) => new Set([...prev, id]))}
             onBrokenDown={(id, firstStep) => updateTodo(id, { firstStep })}

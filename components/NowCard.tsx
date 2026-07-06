@@ -7,11 +7,13 @@ import { NowPick } from "@/lib/nowPick";
 // 「今これだけやれ」カード：選択肢を消して着手だけさせる
 export default function NowCard({
   pick,
+  projectName,
   onComplete,
   onSkip,
   onBrokenDown,
 }: {
   pick: NowPick;
+  projectName?: string;
   onComplete: (id: string) => void;
   onSkip: (id: string) => void;
   onBrokenDown: (id: string, firstStep: string) => void;
@@ -68,6 +70,9 @@ export default function NowCard({
       <div className="flex items-center gap-2 mb-2">
         <span className="text-[10px] font-black tracking-widest bg-white/20 rounded-full px-2.5 py-0.5">NOW — 今これだけ</span>
         <span className={`text-[10px] rounded-full px-2 py-0.5 ${cat.bg} ${cat.text}`}>{CATEGORY_LABEL[todo.category]}</span>
+        {projectName && (
+          <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-white/20">📁 {projectName}</span>
+        )}
         {deadlineLabel && (
           <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${overdue ? "bg-red-400 text-white" : "bg-white/20"}`}>
             {overdue ? "期限超過 " : "〆 "}{deadlineLabel}

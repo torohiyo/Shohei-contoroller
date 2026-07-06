@@ -2,9 +2,10 @@
 
 import { useState, useRef } from "react";
 import { Todo, PRIORITY_LABEL } from "@/lib/types";
+import { Project } from "@/lib/projectTypes";
 
-// ゼロ摩擦キャプチャ：1行書く or 喋るだけ。構造化はAIの仕事
-export default function CaptureBox({ onCaptured }: { onCaptured: (todo: Todo) => void }) {
+// ゼロ摩擦キャプチャ：1行書く or 喋るだけ。構造化・PJ分類はAIの仕事
+export default function CaptureBox({ onCaptured, projects = [] }: { onCaptured: (todo: Todo) => void; projects?: Project[] }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -29,7 +30,8 @@ export default function CaptureBox({ onCaptured }: { onCaptured: (todo: Todo) =>
         const dl = todo.deadline
           ? new Date(todo.deadline).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
           : "期限なし";
-        setConfirm(`✓ ${todo.title}（${dl}・${PRIORITY_LABEL[todo.priority]}）`);
+        const pj = projects.find((p) => p.id === todo.project_id);
+        setConfirm(`✓ ${todo.title}（${dl}・${PRIORITY_LABEL[todo.priority]}${pj ? `・📁${pj.name}のWBSにも登録` : ""}）`);
         setTimeout(() => setConfirm(null), 4000);
       }
     } finally {

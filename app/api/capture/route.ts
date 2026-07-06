@@ -72,6 +72,28 @@ ${projectList || "(なし)"}
   }
 
   const validProject = (projects ?? []).some((p) => p.id === parsed.project_id) ? parsed.project_id : null;
+
+  // PJにマッチしたらWBS（project_tasks）にも登録し、todoと紐付ける
+  // → PJ詳細ページに出る＆完了時はWBS側も完了（既存の逆同期）
+  let projectTaskId: string | null = null;
+  if (validProject) {
+    const { data: wbsTask } = await supabase()
+      .from("project_tasks")
+      .insert({
+        project_id: validProject,
+        parent_id: null,
+        title: parsed.title,
+        status: "pending",
+        priority: ["high","medium","low"].includes(parsed.priority) ? parsed.priority : "medium",
+        deadline: parsed.deadline,
+        order_index: 0,
+        in_today: true,
+      })
+      .select("id")
+      .single();
+    projectTaskId = wbsTask?.id ?? null;
+  }
+
   const todo = await insertTodo({
     title: parsed.title,
     category: ["work","home","training","english","hobby","other"].includes(parsed.category) ? parsed.category : "work",
@@ -79,6 +101,7 @@ ${projectList || "(なし)"}
     deadline: parsed.deadline,
     firstStep: parsed.first_step || null,
     projectId: validProject,
+    projectTaskId,
     date: jstToday(),
     source: "capture",
   });
