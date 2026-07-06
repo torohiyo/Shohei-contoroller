@@ -72,13 +72,14 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   other: "その他",
 };
 
-export const CATEGORY_COLOR: Record<Category, { bg: string; text: string; border: string }> = {
-  work:     { bg: "bg-indigo-100",  text: "text-indigo-600",  border: "border-indigo-500" },
-  home:     { bg: "bg-emerald-100", text: "text-emerald-600", border: "border-emerald-500" },
-  training: { bg: "bg-orange-100",  text: "text-orange-600",  border: "border-orange-500" },
-  english:  { bg: "bg-blue-100",    text: "text-blue-600",    border: "border-blue-500" },
-  hobby:    { bg: "bg-purple-100",  text: "text-purple-600",  border: "border-purple-500" },
-  other:    { bg: "bg-gray-100",    text: "text-gray-600",    border: "border-gray-400" },
+// bg/text/border = 淡色（背景向け）。solid = ベタ塗り＋白文字（主張向け）。dot = 濃い実色。
+export const CATEGORY_COLOR: Record<Category, { bg: string; text: string; border: string; solid: string; dot: string }> = {
+  work:     { bg: "bg-indigo-100",  text: "text-indigo-700",  border: "border-indigo-500",  solid: "bg-indigo-600",  dot: "bg-indigo-600" },
+  home:     { bg: "bg-emerald-100", text: "text-emerald-700", border: "border-emerald-500", solid: "bg-emerald-600", dot: "bg-emerald-600" },
+  training: { bg: "bg-orange-100",  text: "text-orange-700",  border: "border-orange-500",  solid: "bg-orange-500",  dot: "bg-orange-500" },
+  english:  { bg: "bg-blue-100",    text: "text-blue-700",    border: "border-blue-500",    solid: "bg-blue-600",    dot: "bg-blue-600" },
+  hobby:    { bg: "bg-purple-100",  text: "text-purple-700",  border: "border-purple-500",  solid: "bg-purple-600",  dot: "bg-purple-600" },
+  other:    { bg: "bg-gray-100",    text: "text-gray-700",    border: "border-gray-400",    solid: "bg-gray-600",    dot: "bg-gray-500" },
 };
 
 export const PRIORITY_LABEL: Record<Priority, string> = {

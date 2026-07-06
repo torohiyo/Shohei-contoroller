@@ -111,8 +111,8 @@ export default function TodoItem({ todo, onToggle, onDelete, onUpdate, projects 
 
   return (
     <div
-      className={`flex items-center gap-3 bg-white rounded-xl px-4 py-3.5 shadow-sm border transition-colors ${
-        deadlineInfo?.overdue ? "border-red-200 bg-red-50" : "border-transparent"
+      className={`flex items-center gap-3 bg-white rounded-xl px-4 py-3.5 shadow-sm border border-l-[5px] transition-colors ${
+        deadlineInfo?.overdue ? "border-red-300 bg-red-50 border-l-red-500" : `border-gray-100 ${col.border}`
       }`}
     >
       <button
@@ -157,7 +157,7 @@ export default function TodoItem({ todo, onToggle, onDelete, onUpdate, projects 
         </div>
       </div>
 
-      <span className={`shrink-0 text-xs font-semibold px-2 py-1 rounded-md ${col.bg} ${col.text}`}>
+      <span className={`shrink-0 text-xs font-bold px-2 py-1 rounded-md text-white ${done ? "bg-gray-300" : col.solid}`}>
         {CATEGORY_LABEL[todo.category]}
       </span>
 

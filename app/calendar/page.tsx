@@ -46,9 +46,10 @@ export default function CalendarPage() {
 
   const [selecting, setSelecting] = useState<Todo | null>(null);   // 配置モード中のタスク
   const [sheet, setSheet] = useState<Todo | null>(null);           // ブロック操作シート
-  const [quickSlot, setQuickSlot] = useState<number | null>(null); // 空きスロット新規作成
+  const [quickSlot, setQuickSlot] = useState<number | null>(null); // 空きスロット新規作成（-1=期限タスク追加）
   const [quickTitle, setQuickTitle] = useState("");
   const [quickDur, setQuickDur] = useState(30);
+  const [quickDeadlineSlot, setQuickDeadlineSlot] = useState(22); // 18:00 相当 (7:00+22*30min)
   const [nowMin, setNowMin] = useState(() => new Date().getHours() * 60 + new Date().getMinutes());
 
   useEffect(() => {
@@ -63,6 +64,13 @@ export default function CalendarPage() {
   const pending = todos.filter((t) => t.status === "pending");
   const tray = pending.filter((t) => !t.scheduledAt);
   const scheduled = todos.filter((t) => t.scheduledAt);
+  // 締切のあるタスク（期限予定）
+  const deadlineTasks = useMemo(
+    () => pending.filter((t) => t.deadline).sort((a, b) => a.deadline!.localeCompare(b.deadline!)),
+    [pending]
+  );
+  const deadlineMarkers = deadlineTasks;
+  const unplacedDeadlines = deadlineTasks.filter((t) => !t.scheduledAt);
   const timedEvents = useMemo(() => events.filter((e) => !e.isAllDay), [events]);
   const allDayEvents = useMemo(() => events.filter((e) => e.isAllDay), [events]);
 
@@ -127,8 +135,23 @@ export default function CalendarPage() {
     }
   }, [updateTodo, refreshCalendar]);
 
+  // 期限タスク追加（timeline に置かず、締切だけ設定 → 期限予定欄＋赤旗に出る）
+  const addDeadlineTask = useCallback(async () => {
+    if (!quickTitle.trim()) return;
+    const min = DAY_START * 60 + quickDeadlineSlot * SLOT_MIN;
+    const h = Math.floor(min / 60); const m = min % 60;
+    const deadlineIso = `${isoDate}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+09:00`;
+    setQuickSlot(null); setQuickTitle("");
+    await fetch("/api/todos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: quickTitle.trim(), category: "work", priority: "high", date: isoDate, deadline: deadlineIso }),
+    });
+    refresh();
+  }, [quickTitle, quickDeadlineSlot, isoDate, refresh]);
+
   const quickCreate = useCallback(async () => {
-    if (quickSlot === null || !quickTitle.trim()) return;
+    if (quickSlot === null || quickSlot < 0 || !quickTitle.trim()) return;
     const startIso = slotToIso(isoDate, quickSlot);
     const endIso = new Date(new Date(startIso).getTime() + quickDur * 60000).toISOString();
     const res = await fetch("/api/todos", {
@@ -191,8 +214,8 @@ export default function CalendarPage() {
                 const c = CATEGORY_COLOR[t.category];
                 return (
                   <button key={t.id} onClick={() => setSelecting(t)}
-                    className={`shrink-0 text-xs px-2.5 py-1.5 rounded-lg border ${c.bg} ${c.text} border-transparent font-medium max-w-[180px] truncate`}>
-                    {t.title}{t.deadline ? ` 〆${fmtHM(t.deadline)}` : ""}
+                    className={`shrink-0 text-xs px-2.5 py-1.5 rounded-lg text-white font-bold shadow-sm max-w-[190px] truncate ${c.solid}`}>
+                    {t.title}{t.deadline ? ` 🚩${fmtHM(t.deadline)}` : ""}
                   </button>
                 );
               })}
@@ -204,6 +227,49 @@ export default function CalendarPage() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-4">
+        {/* ⏰ タスク期限予定：締切があるタスクを一望し、UIが「いつやる？」と迫る */}
+        {deadlineTasks.length > 0 && (
+          <div className="mb-4 rounded-xl overflow-hidden shadow-md">
+            <div className="bg-red-600 px-3 py-2 flex items-center gap-2">
+              <span className="text-sm font-black text-white">⏰ タスク期限予定</span>
+              <span className="text-[11px] font-bold text-red-100">締切 {deadlineTasks.length}件</span>
+              {unplacedDeadlines.length > 0 && (
+                <span className="ml-auto text-[11px] font-black text-white bg-red-800/60 rounded-full px-2 py-0.5">
+                  未確保 {unplacedDeadlines.length}件 — いつやる？
+                </span>
+              )}
+            </div>
+            <div className="bg-white divide-y divide-gray-100">
+              {deadlineTasks.map((t) => {
+                const c = CATEGORY_COLOR[t.category];
+                const placed = !!t.scheduledAt;
+                const overdue = new Date(t.deadline!) < new Date();
+                return (
+                  <div key={t.id} className="flex items-center gap-2 px-3 py-2">
+                    <span className={`text-xs font-black tabular-nums shrink-0 ${overdue ? "text-red-600" : "text-gray-700"}`}>
+                      {overdue ? "超過" : fmtHM(t.deadline!)}
+                    </span>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${c.dot}`} />
+                    <span className="text-sm font-bold text-gray-800 flex-1 truncate">{t.title}</span>
+                    {placed ? (
+                      <span className="text-[11px] font-bold text-emerald-600 shrink-0">✓ {fmtHM(t.scheduledAt!)}に確保</span>
+                    ) : (
+                      <button onClick={() => setSelecting(t)}
+                        className="text-[11px] font-black text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg px-2.5 py-1 shrink-0">
+                        ⏱ いつやる？
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button onClick={() => { setQuickTitle(""); setQuickSlot(-1); }}
+                className="w-full text-left px-3 py-2 text-[11px] font-bold text-indigo-600 hover:bg-indigo-50">
+                ＋ この日までにやるタスクを追加
+              </button>
+            </div>
+          </div>
+        )}
+
         {allDayEvents.length > 0 && (
           <div className="flex gap-1.5 mb-2 flex-wrap">
             {allDayEvents.map((e) => (
@@ -246,18 +312,33 @@ export default function CalendarPage() {
               );
             })}
 
-            {/* タスクブロック（右レーン） */}
+            {/* タスクブロック（右レーン・ベタ塗りで主張） */}
             {scheduled.map((t) => {
               const top = Math.max(0, minToY(isoToMin(t.scheduledAt!)));
-              const h = Math.max(24, (t.durationMin ?? 30) * PX_PER_MIN);
+              const h = Math.max(26, (t.durationMin ?? 30) * PX_PER_MIN);
               const c = CATEGORY_COLOR[t.category];
               const done = t.status === "completed";
               return (
                 <button key={t.id} onClick={() => setSheet(t)}
-                  className={`absolute right-1 w-[48%] text-left rounded-md px-2 py-0.5 border-l-4 shadow-sm overflow-hidden transition-opacity ${done ? "bg-emerald-50 border-emerald-300 opacity-60" : `${c.bg} ${c.border}`}`}
+                  className={`absolute right-1 w-[48%] text-left rounded-lg px-2 py-1 shadow-md overflow-hidden ring-1 ring-black/5 ${done ? "bg-emerald-500 opacity-50" : c.solid}`}
                   style={{ top, height: h }}>
-                  <p className={`text-[11px] font-bold truncate ${done ? "text-emerald-600 line-through" : c.text}`}>{t.title}</p>
-                  {h >= 40 && <p className="text-[9px] text-gray-400">{fmtHM(t.scheduledAt!)} · {t.durationMin ?? 30}分</p>}
+                  <p className={`text-[11px] font-extrabold truncate text-white ${done ? "line-through" : ""}`}>{done ? "✓ " : ""}{t.title}</p>
+                  {h >= 42 && <p className="text-[9px] text-white/80 font-semibold">{fmtHM(t.scheduledAt!)} · {t.durationMin ?? 30}分</p>}
+                </button>
+              );
+            })}
+
+            {/* タスク期限マーカー（未配置の締切タスクを期限時刻に赤旗表示） */}
+            {deadlineMarkers.map((t) => {
+              const min = isoToMin(t.deadline!);
+              if (min < DAY_START * 60 || min > DAY_END * 60) return null;
+              return (
+                <button key={`dl-${t.id}`} onClick={() => setSelecting(t)}
+                  className="absolute right-1 z-[5] flex items-center gap-1 -translate-y-1/2 group"
+                  style={{ top: minToY(min) }}>
+                  <span className="text-[10px] font-black text-red-600 bg-red-50 border border-red-300 rounded px-1.5 py-0.5 shadow-sm whitespace-nowrap">
+                    🚩 {fmtHM(t.deadline!)} 〆 {t.title}
+                  </span>
                 </button>
               );
             })}
@@ -298,27 +379,53 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {/* 空きスロット新規作成シート */}
+      {/* 空きスロット新規作成 / 期限タスク追加シート */}
       {quickSlot !== null && (
         <div className="fixed inset-0 bg-black/30 z-30 flex items-end" onClick={() => setQuickSlot(null)}>
           <div className="bg-white w-full max-w-3xl mx-auto rounded-t-2xl p-4 pb-8" onClick={(e) => e.stopPropagation()}>
-            <p className="text-xs text-gray-400 mb-2">{fmtHM(slotToIso(isoDate, quickSlot))} に新しいタスクを置く</p>
-            <div className="flex gap-2">
-              <input
-                autoFocus
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) quickCreate(); }}
-                placeholder="タスク名"
-                className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2.5 outline-none focus:border-indigo-400"
-              />
-              <select value={quickDur} onChange={(e) => setQuickDur(Number(e.target.value))} className="text-sm border border-gray-200 rounded-xl px-2">
-                <option value={30}>30分</option>
-                <option value={60}>60分</option>
-                <option value={90}>90分</option>
-              </select>
-              <button onClick={quickCreate} disabled={!quickTitle.trim()} className="bg-indigo-500 text-white text-sm font-bold rounded-xl px-4 disabled:opacity-30">追加</button>
-            </div>
+            {quickSlot === -1 ? (
+              <>
+                <p className="text-xs text-gray-500 font-bold mb-2">⏰ この日までにやるタスク（締切を設定）</p>
+                <div className="flex gap-2">
+                  <input
+                    autoFocus
+                    value={quickTitle}
+                    onChange={(e) => setQuickTitle(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) addDeadlineTask(); }}
+                    placeholder="やること（例：提案書を仕上げる）"
+                    className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2.5 outline-none focus:border-red-400"
+                  />
+                  <select value={quickDeadlineSlot} onChange={(e) => setQuickDeadlineSlot(Number(e.target.value))} className="text-sm border border-gray-200 rounded-xl px-2">
+                    {Array.from({ length: SLOTS + 1 }, (_, i) => {
+                      const min = DAY_START * 60 + i * SLOT_MIN;
+                      return <option key={i} value={i}>{String(Math.floor(min / 60)).padStart(2, "0")}:{min % 60 === 0 ? "00" : "30"} 〆</option>;
+                    })}
+                  </select>
+                  <button onClick={addDeadlineTask} disabled={!quickTitle.trim()} className="bg-red-600 text-white text-sm font-bold rounded-xl px-4 disabled:opacity-30">締切追加</button>
+                </div>
+                <p className="text-[10px] text-gray-400 mt-2">締切だけ設定します。あとで「いつやる？」でタイムラインに時間を確保できます。</p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-gray-400 mb-2">{fmtHM(slotToIso(isoDate, quickSlot))} に新しいタスクを置く</p>
+                <div className="flex gap-2">
+                  <input
+                    autoFocus
+                    value={quickTitle}
+                    onChange={(e) => setQuickTitle(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) quickCreate(); }}
+                    placeholder="タスク名"
+                    className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2.5 outline-none focus:border-indigo-400"
+                  />
+                  <select value={quickDur} onChange={(e) => setQuickDur(Number(e.target.value))} className="text-sm border border-gray-200 rounded-xl px-2">
+                    <option value={30}>30分</option>
+                    <option value={60}>60分</option>
+                    <option value={90}>90分</option>
+                  </select>
+                  <button onClick={quickCreate} disabled={!quickTitle.trim()} className="bg-indigo-500 text-white text-sm font-bold rounded-xl px-4 disabled:opacity-30">追加</button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
