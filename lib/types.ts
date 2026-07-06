@@ -2,6 +2,8 @@ export type Category = "work" | "home" | "training" | "english" | "hobby" | "oth
 export type TodoStatus = "pending" | "completed";
 export type Priority = "high" | "medium" | "low";
 
+export type TodoSource = "manual" | "capture" | "recurring" | "wbs" | "calendar";
+
 export interface Todo {
   id: string;
   title: string;
@@ -10,8 +12,15 @@ export interface Todo {
   priority: Priority;
   deadline?: string;
   note?: string;
+  firstStep?: string;       // AIが分解した「最初の一歩」
   project_id?: string;
+  projectTaskId?: string;   // WBSタスク紐付け（完了同期）
+  gcalEventId?: string;     // Googleカレンダー紐付け
+  date?: string;            // 所属日 YYYY-MM-DD (JST)
+  deferCount?: number;      // 繰越回数
+  source?: TodoSource;
   createdAt: string;
+  completedAt?: string;
 }
 
 export type RecurringType = "daily" | "weekly" | "biweekly" | "monthly";

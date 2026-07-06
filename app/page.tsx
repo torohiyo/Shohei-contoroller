@@ -1,27 +1,24 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { useTodos } from "@/lib/useTodos";
 import { useCalendar } from "@/lib/useCalendar";
-import { useRecurringTasks } from "@/lib/useRecurringTasks";
-import { Category, Priority } from "@/lib/types";
+import { Category, Priority, Todo } from "@/lib/types";
 import { Project } from "@/lib/projectTypes";
+import { pickNow } from "@/lib/nowPick";
 import TodoItem from "@/components/TodoItem";
 import AddTodoModal from "@/components/AddTodoModal";
 import ShoppingList from "@/components/ShoppingList";
+import CaptureBox from "@/components/CaptureBox";
+import NowCard from "@/components/NowCard";
 import { buildDeadlineISO } from "@/lib/deadline";
-
 
 const DAY_SHORT = ["日", "月", "火", "水", "木", "金", "土"];
 
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-}
-
-function toDateKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
 function toIsoDate(date: Date): string {
@@ -53,20 +50,18 @@ export default function Home() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()));
 
-  const dateKey = toDateKey(selectedDate);
   const isoDate = toIsoDate(selectedDate);
-  const todayKey = toDateKey(new Date());
-  const isViewingToday = dateKey === todayKey;
+  const todayIso = toIsoDate(new Date());
+  const isViewingToday = isoDate === todayIso;
 
-  const { todos, addTodo, toggleTodo, deleteTodo, syncFromCalendar, relinkTodoToCalEvent, relinkTodoByIdToCalEvent, updateTodo, completionRate, overdueCount } = useTodos(dateKey);
+  const { todos, loading: todosLoading, refresh, addTodo, toggleTodo, deleteTodo, updateTodo, deferToTomorrow, syncFromCalendar, completionRate, overdueCount } = useTodos(isoDate);
   const { events, taskEvents, loading: calLoading, refresh: refreshCalendar } = useCalendar(isoDate);
-  const { addRecurring, getTodayPending, markGenerated } = useRecurringTasks();
   const [showModal, setShowModal] = useState(false);
+  const [showList, setShowList] = useState(false);
+  const [skipIds, setSkipIds] = useState<Set<string>>(new Set());
   const [, setTick] = useState(0);
   const [notifState, setNotifState] = useState<"enabled" | "disabled">("disabled");
   const [projects, setProjects] = useState<Project[]>([]);
-  const [wbsProjectMap, setWbsProjectMap] = useState<Record<string, string>>({});
-  const gcSyncedRef = useRef(new Set<string>());
 
   const checkNotifState = useCallback(async () => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
@@ -118,75 +113,19 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
+  // カレンダーの [task] イベント取り込み（今日のみ）
   useEffect(() => {
-    fetch("/api/projects/today-tasks")
-      .then((r) => r.json())
-      .then((data: Array<{ id: string; project_id: string }>) => {
-        if (!Array.isArray(data)) return;
-        const map: Record<string, string> = {};
-        data.forEach((t) => { map[`proj-${t.id}`] = t.project_id; });
-        setWbsProjectMap(map);
-      })
-      .catch(() => {});
-  }, []);
+    if (!isViewingToday || calLoading || todosLoading || taskEvents.length === 0) return;
+    syncFromCalendar(taskEvents.map((e) => ({ id: e.id, title: e.cleanTitle, deadline: e.end })));
+  }, [isViewingToday, calLoading, todosLoading, taskEvents, syncFromCalendar]);
 
-
-  // 定期タスクの自動追加（今日表示時のみ）
-  useEffect(() => {
-    if (!isViewingToday) return;
-    const pending = getTodayPending();
-    if (pending.length === 0) return;
-    pending.forEach((rt) => {
-      const deadline = rt.deadlineTimeSlot !== undefined
-        ? buildDeadlineISO(new Date(), rt.deadlineTimeSlot)
-        : undefined;
-      addTodo({ title: rt.title, category: rt.category, priority: rt.priority, deadline, note: rt.note });
-    });
-    markGenerated(pending.map((t) => t.id));
-  }, [isViewingToday, getTodayPending, markGenerated, addTodo]);
-
-  useEffect(() => {
-    if (!isViewingToday || calLoading || taskEvents.length === 0) return;
-    syncFromCalendar(
-      taskEvents.map((e) => ({ id: e.id, title: e.cleanTitle, deadline: e.end }))
-    );
-  }, [isViewingToday, calLoading, taskEvents, syncFromCalendar]);
-
-  // GCに未登録のタスクを自動同期（カレンダー初回ロード完了後に実行してレースコンディション回避）
-  useEffect(() => {
-    if (!isViewingToday || todos.length === 0 || calLoading) return;
-    const unlinked = todos.filter(
-      (t) => t.status === "pending" && !t.id.startsWith("cal-") && !gcSyncedRef.current.has(t.id)
-    );
-    if (unlinked.length === 0) return;
-    unlinked.forEach((todo) => {
-      gcSyncedRef.current.add(todo.id);
-      fetch("/api/calendar/create-event", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: todo.title, deadline: todo.deadline, note: todo.note, category: todo.category }),
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.id) {
-            relinkTodoByIdToCalEvent(todo.id, d.id);
-            gcSyncedRef.current.delete(todo.id);
-            gcSyncedRef.current.add(`cal-${d.id}`);
-          }
-        })
-        .catch(() => gcSyncedRef.current.delete(todo.id));
-    });
-  }, [isViewingToday, todos, calLoading, relinkTodoByIdToCalEvent]);
-
-  // タスク編集時にGCも同期更新
+  // タスク編集時にGCも同期更新（連携済みのみ）
   const handleUpdateTodo = useCallback(
     (id: string, updates: Partial<{ title: string; deadline: string }>) => {
       updateTodo(id, updates);
-      if (!id.startsWith("cal-")) return;
-      const gcEventId = id.slice(4); // "cal-" を除いたGCイベントID
       const todo = todos.find((t) => t.id === id);
-      if (!todo) return;
-      fetch(`/api/calendar/events/${gcEventId}`, {
+      if (!todo?.gcalEventId) return;
+      fetch(`/api/calendar/events/${todo.gcalEventId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -200,26 +139,21 @@ export default function Home() {
     [todos, updateTodo, refreshCalendar]
   );
 
-  useEffect(() => {
-    if (overdueCount === 0) return;
-    if (!("Notification" in window)) return;
-    if (Notification.permission === "granted") {
-      new Notification("期限切れのタスクがあります", {
-        body: `${overdueCount}件のタスクが期限を過ぎています`,
-      });
-    } else if (Notification.permission !== "denied") {
-      Notification.requestPermission();
-    }
-  }, [overdueCount]);
-
-
-  const enriched = todos.map((t) =>
-    !t.project_id && wbsProjectMap[t.id] ? { ...t, project_id: wbsProjectMap[t.id] } : t
-  );
-  const pending = enriched.filter((t) => t.status === "pending");
-  const completed = enriched.filter((t) => t.status === "completed");
+  const pending = todos.filter((t) => t.status === "pending");
+  const completed = todos.filter((t) => t.status === "completed");
   const healthPct = Math.round(completionRate * 100);
   const healthColor = healthPct >= 70 ? "bg-emerald-400" : healthPct >= 40 ? "bg-amber-400" : "bg-red-400";
+
+  // NOW選定：次の予定（時刻あり・未来のみ）も考慮
+  const nowPick = useMemo(() => {
+    if (!isViewingToday || pending.length === 0) return null;
+    const now = new Date();
+    const nextMeeting = events
+      .filter((e) => !e.isAllDay && new Date(e.start) > now)
+      .sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;
+    const effectiveSkips = skipIds.size >= pending.length ? new Set<string>() : skipIds;
+    return pickNow(pending, now, nextMeeting, effectiveSkips);
+  }, [isViewingToday, pending, events, skipIds]);
 
   if (status === "loading") {
     return <div className="min-h-screen flex items-center justify-center text-gray-400">読み込み中...</div>;
@@ -306,6 +240,9 @@ export default function Home() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-5">
+        {/* ゼロ摩擦キャプチャ（今日表示時のみ） */}
+        {isViewingToday && <CaptureBox onCaptured={() => refresh()} />}
+
         {/* 週ストリップ */}
         <div className="bg-white rounded-xl shadow-sm p-2 mb-5 flex items-center gap-1">
           <button
@@ -319,9 +256,9 @@ export default function Home() {
           <div className="flex-1 grid grid-cols-7 gap-0.5">
             {Array.from({ length: 7 }, (_, i) => {
               const day = addDays(weekStart, i);
-              const dKey = toDateKey(day);
-              const isSelected = dKey === dateKey;
-              const isTodayDay = dKey === todayKey;
+              const dIso = toIsoDate(day);
+              const isSelected = dIso === isoDate;
+              const isTodayDay = dIso === todayIso;
               return (
                 <button
                   key={i}
@@ -349,6 +286,22 @@ export default function Home() {
             </svg>
           </button>
         </div>
+
+        {/* NOWカード：今これだけ */}
+        {isViewingToday && nowPick && (
+          <NowCard
+            pick={nowPick}
+            onComplete={(id) => { toggleTodo(id); setSkipIds(new Set()); }}
+            onSkip={(id) => setSkipIds((prev) => new Set([...prev, id]))}
+            onBrokenDown={(id, firstStep) => updateTodo(id, { firstStep })}
+          />
+        )}
+        {isViewingToday && !todosLoading && pending.length === 0 && (
+          <div className="rounded-2xl p-5 mb-5 bg-gradient-to-br from-emerald-400 to-emerald-500 text-white text-center shadow-lg">
+            <p className="text-lg font-bold">🎉 今日のタスクは全部片付いた</p>
+            <p className="text-xs opacity-80 mt-1">思いついたことがあれば上の1行ボックスへ</p>
+          </div>
+        )}
 
         <div className="flex gap-5 items-start">
 
@@ -381,12 +334,18 @@ export default function Home() {
 
             <section>
               <div className="flex items-center justify-between mb-2">
-                <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                  {isViewingToday ? "今日のタスク" : `${dateLabel(selectedDate)}のタスク`}
-                  {overdueCount > 0 && <span className="ml-1.5 text-red-500">{overdueCount}件期限切れ</span>}
-                </h2>
+                <button onClick={() => setShowList((v) => !v)} className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center gap-1">
+                  {isViewingToday ? `今日のタスク ${pending.length}件` : `${dateLabel(selectedDate)}のタスク`}
+                  {overdueCount > 0 && <span className="ml-1 text-red-500">{overdueCount}件期限切れ</span>}
+                  {isViewingToday && (
+                    <svg className={`w-3 h-3 transition-transform ${showList ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  )}
+                </button>
                 <button
                   onClick={() => setShowModal(true)}
+                  title="詳細指定で追加"
                   className="w-7 h-7 bg-indigo-500 rounded-full flex items-center justify-center shadow-md shadow-indigo-200"
                 >
                   <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -395,24 +354,41 @@ export default function Home() {
                 </button>
               </div>
 
-              <div className="space-y-2">
-                {pending.map((todo) => (
-                  <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
-                ))}
-                {completed.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    <p className="text-xs text-gray-400 px-1">完了 {completed.length}件</p>
-                    {completed.map((todo) => (
-                      <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
-                    ))}
-                  </div>
-                )}
-                {todos.length === 0 && (
-                  <div className="flex items-center justify-center py-12 text-gray-400">
-                    <p className="text-sm">タスクを追加してください</p>
-                  </div>
-                )}
-              </div>
+              {/* 今日はNOWカードが主役：リストは折りたたみ（溜まったリストを見せて萎えさせない） */}
+              {(showList || !isViewingToday) && (
+                <div className="space-y-2">
+                  {pending.map((todo) => (
+                    <div key={todo.id} className="relative group">
+                      <TodoItem todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
+                      {isViewingToday && (
+                        <button
+                          onClick={() => deferToTomorrow(todo.id)}
+                          title="明日へ送る"
+                          className="absolute -right-1 -top-1 hidden group-hover:flex w-6 h-6 bg-gray-500 text-white rounded-full items-center justify-center text-[10px] font-bold shadow"
+                        >
+                          →明
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {completed.length > 0 && (
+                    <div className="space-y-2 pt-2">
+                      <p className="text-xs text-gray-400 px-1">完了 {completed.length}件</p>
+                      {completed.map((todo) => (
+                        <TodoItem key={todo.id} todo={todo} onToggle={toggleTodo} onDelete={deleteTodo} onUpdate={handleUpdateTodo} projects={projects} />
+                      ))}
+                    </div>
+                  )}
+                  {todos.length === 0 && !todosLoading && (
+                    <div className="flex items-center justify-center py-12 text-gray-400">
+                      <p className="text-sm">タスクなし。上の1行ボックスから追加</p>
+                    </div>
+                  )}
+                </div>
+              )}
+              {!showList && isViewingToday && completed.length > 0 && (
+                <p className="text-xs text-emerald-600 px-1">✓ 今日 {completed.length}件 完了済み</p>
+              )}
             </section>
           </div>
 
@@ -426,22 +402,22 @@ export default function Home() {
       {showModal && (
         <AddTodoModal
           projects={projects}
-          onAdd={(p) => {
+          onAdd={async (p) => {
             if (p.recurring) {
-              addRecurring({
-                title: p.title,
-                category: p.category as Category,
-                priority: p.priority as Priority,
-                recurring: p.recurring.type,
-                weekDays: p.recurring.weekDays,
-                monthDay: p.recurring.monthDay,
-                deadlineTimeSlot: p.recurring.deadlineTimeSlot,
-                note: p.note,
-              });
+              fetch("/api/recurring", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  title: p.title, category: p.category, priority: p.priority,
+                  recurring: p.recurring.type, weekDays: p.recurring.weekDays,
+                  monthDay: p.recurring.monthDay, deadlineTimeSlot: p.recurring.deadlineTimeSlot,
+                  note: p.note,
+                }),
+              }).catch(() => {});
             }
             const deadline = p.deadline ?? (p.recurring?.deadlineTimeSlot !== undefined ? buildDeadlineISO(new Date(), p.recurring.deadlineTimeSlot) : undefined);
             // 定期タスクでも今日分はすぐ追加
-            const newId = addTodo({
+            const todo = await addTodo({
               title: p.title,
               category: p.category as Category,
               priority: p.priority as Priority,
@@ -449,18 +425,23 @@ export default function Home() {
               note: p.note,
               project_id: p.project_id,
             });
-            // GC同期effectが二重登録しないようIDを事前にマーク
-            gcSyncedRef.current.add(newId);
-            fetch("/api/calendar/create-event", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ title: p.title, deadline, note: p.note, category: p.category }),
-            }).then((r) => r.json()).then((d) => {
-              if (d.id) {
-                relinkTodoToCalEvent(p.title, d.id);
-                refreshCalendar();
-              }
-            });
+            // Googleカレンダーにも登録して紐付け
+            if (todo) {
+              fetch("/api/calendar/create-event", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: p.title, deadline, note: p.note, category: p.category }),
+              }).then((r) => r.json()).then((d) => {
+                if (d.id) {
+                  fetch(`/api/todos/${(todo as Todo).id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ gcalEventId: d.id }),
+                  }).catch(() => {});
+                  refreshCalendar();
+                }
+              }).catch(() => {});
+            }
           }}
           onClose={() => setShowModal(false)}
         />

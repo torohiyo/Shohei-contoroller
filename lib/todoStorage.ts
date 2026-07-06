@@ -1,13 +1,7 @@
 "use client";
 
-import { Todo, Category, Priority } from "./types";
-
-const STORAGE_KEY = "shohei-todos-v2";
-
-function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-}
+// WBSタスク ⇄ 今日のタスク のブリッジ（Supabase API版）
+// 旧localStorage書き込みを廃止：どの端末からでも同じ「今日」が見える
 
 export function addProjectTaskToToday(params: {
   id: string;
@@ -18,34 +12,22 @@ export function addProjectTaskToToday(params: {
   projectName?: string;
   projectId?: string;
 }) {
-  if (typeof window === "undefined") return;
-  const key = `${STORAGE_KEY}-${todayKey()}`;
-  let existing: Todo[] = [];
-  try { existing = JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { /* ignore */ }
-
-  const todoId = `proj-${params.id}`;
-  if (existing.some((t) => t.id === todoId)) return;
-
-  const todo: Todo = {
-    id: todoId,
-    title: params.title,
-    category: "work" as Category,
-    priority: (params.priority ?? "medium") as Priority,
-    status: "pending",
-    deadline: params.deadline ?? undefined,
-    note: params.note ?? undefined,
-    project_id: params.projectId,
-    createdAt: new Date().toISOString(),
-  };
-
-  localStorage.setItem(key, JSON.stringify([todo, ...existing]));
+  fetch("/api/todos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: params.title,
+      category: "work",
+      priority: params.priority ?? "medium",
+      deadline: params.deadline ?? null,
+      note: params.note ?? null,
+      project_id: params.projectId ?? null,
+      projectTaskId: params.id,
+      source: "wbs",
+    }),
+  }).catch(() => {});
 }
 
 export function removeProjectTaskFromToday(taskId: string) {
-  if (typeof window === "undefined") return;
-  const key = `${STORAGE_KEY}-${todayKey()}`;
-  let existing: Todo[] = [];
-  try { existing = JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { /* ignore */ }
-  const todoId = `proj-${taskId}`;
-  localStorage.setItem(key, JSON.stringify(existing.filter((t) => t.id !== todoId)));
+  fetch(`/api/todos?projectTaskId=${encodeURIComponent(taskId)}`, { method: "DELETE" }).catch(() => {});
 }

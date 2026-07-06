@@ -1,0 +1,43 @@
+name: Scheduler
+
+# Vercel Hobbyプランはcron制限が厳しいため、GitHub Actionsから叩く
+# JST = UTC+9
+
+on:
+  schedule:
+    - cron: "0 23 * * *"          # 8:00 JST 朝ダイジェスト（繰越・定期生成・トップ3・カレンダー書込・Push）
+    - cron: "0 12 * * *"          # 21:00 JST 夜の棚卸しPush
+    - cron: "*/30 0-12 * * 1-5"   # 平日 9:00-21:30 JST 30分毎：期限ナッジ＋重要メールチェック
+  workflow_dispatch: {}            # 手動実行（テスト用）
+
+jobs:
+  morning:
+    if: github.event.schedule == '0 23 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Morning digest
+        run: |
+          curl -sS -f -m 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/morning"
+
+  evening:
+    if: github.event.schedule == '0 12 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evening review
+        run: |
+          curl -sS -f -m 30 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/evening"
+
+  nudge:
+    if: github.event.schedule == '*/30 0-12 * * 1-5'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deadline nudge
+        run: |
+          curl -sS -f -m 30 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/nudge"
+      - name: Mail check
+        run: |
+          curl -sS -m 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/push/check" || true
