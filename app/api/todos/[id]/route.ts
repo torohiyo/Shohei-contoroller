@@ -20,6 +20,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.firstStep !== undefined) patch.first_step = body.firstStep;
   if (body.date !== undefined) patch.date = body.date;
   if (body.gcalEventId !== undefined) patch.gcal_event_id = body.gcalEventId;
+  if (body.scheduledAt !== undefined) patch.scheduled_at = body.scheduledAt;
+  if (body.durationMin !== undefined) patch.duration_min = body.durationMin;
   if (body.deferCountDelta) {
     const { data: cur } = await supabase().from("todos").select("defer_count").eq("id", id).single();
     patch.defer_count = ((cur?.defer_count as number) ?? 0) + body.deferCountDelta;

@@ -213,6 +213,9 @@ export default function Home() {
           <div className="flex items-center gap-2 py-1.5 overflow-x-auto">
             <span className="text-xs text-gray-400 shrink-0 mr-1">{dateLabel(selectedDate)}</span>
             <div className="w-px h-3 bg-gray-200 shrink-0" />
+            <button onClick={() => router.push("/calendar")} className="text-xs font-bold text-indigo-600 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 rounded-lg px-2.5 py-1 transition-colors shrink-0">
+              🗓 タイムブロック
+            </button>
             <button onClick={() => router.push("/projects")} className="text-xs text-gray-500 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 rounded-lg px-2.5 py-1 transition-colors shrink-0">
               PJ
             </button>

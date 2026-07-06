@@ -39,6 +39,8 @@ export async function POST(req: Request) {
     projectTaskId: body.projectTaskId ?? null,
     gcalEventId: body.gcalEventId ?? null,
     date: body.date ?? jstToday(),
+    scheduledAt: body.scheduledAt ?? null,
+    durationMin: body.durationMin ?? null,
     source: body.source ?? "manual",
   });
   if (!todo) return NextResponse.json({ error: "insert failed" }, { status: 500 });

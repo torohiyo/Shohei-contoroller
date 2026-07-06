@@ -95,7 +95,7 @@ export function useTodos(isoDate: string) {
   }, []);
 
   const updateTodo = useCallback(
-    (id: string, updates: Partial<Pick<Todo, "title" | "deadline" | "priority" | "category" | "note" | "firstStep">>) => {
+    (id: string, updates: Partial<Pick<Todo, "title" | "deadline" | "priority" | "category" | "note" | "firstStep" | "scheduledAt" | "durationMin">>) => {
       setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
       fetch(`/api/todos/${id}`, {
         method: "PATCH",

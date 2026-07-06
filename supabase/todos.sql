@@ -14,11 +14,17 @@ create table if not exists public.todos (
   project_task_id uuid,                          -- WBSタスクとの紐付け（完了同期用）
   gcal_event_id text,                            -- Googleカレンダーイベント紐付け
   date text not null,                            -- 所属日 YYYY-MM-DD (JST)
+  scheduled_at timestamptz,                      -- タイムブロック開始（カレンダーに"置いた"時刻）
+  duration_min int not null default 30,          -- ブロックの長さ（分）
   defer_count int not null default 0,            -- 繰越回数（滞留検知）
   source text not null default 'manual',         -- manual | capture | recurring | wbs | calendar
   created_at timestamptz not null default now(),
   completed_at timestamptz
 );
+
+-- 既にtodosを作成済みの場合向け（冪等）
+alter table public.todos add column if not exists scheduled_at timestamptz;
+alter table public.todos add column if not exists duration_min int not null default 30;
 create index if not exists todos_date_status_idx on public.todos (date, status);
 create index if not exists todos_project_task_idx on public.todos (project_task_id);
 

@@ -7,7 +7,7 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { title, deadline, note, category } = await req.json();
+  const { title, deadline, note, category, start: explicitStart, end: explicitEnd } = await req.json();
   const token = session.accessToken as string;
 
   // 仕事カテゴリのみタイトルをそのまま使用。それ以外はカテゴリ名のみ
@@ -20,7 +20,15 @@ export async function POST(req: Request) {
 
   let eventBody: any;
 
-  if (deadline) {
+  if (explicitStart && explicitEnd) {
+    // タイムブロック配置：指定された実時間そのまま
+    eventBody = {
+      summary,
+      description,
+      start: { dateTime: new Date(explicitStart).toISOString(), timeZone: "Asia/Tokyo" },
+      end: { dateTime: new Date(explicitEnd).toISOString(), timeZone: "Asia/Tokyo" },
+    };
+  } else if (deadline) {
     // 期限ありタスク: 期限の30分前〜期限時刻のイベント
     const end = new Date(deadline);
     const start = new Date(end.getTime() - 30 * 60 * 1000);

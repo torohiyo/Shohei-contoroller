@@ -8,7 +8,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const { title, deadline, note, category } = await req.json();
+  const { title, deadline, note, category, start: explicitStart, end: explicitEnd } = await req.json();
   const token = session.accessToken as string;
 
   const isWork = category === "work";
@@ -17,7 +17,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     summary: `[task] ${summaryLabel}`,
   };
 
-  if (deadline) {
+  if (explicitStart && explicitEnd) {
+    // タイムブロックの移動・リサイズ（実時間指定）
+    patch.start = { dateTime: new Date(explicitStart).toISOString(), timeZone: "Asia/Tokyo" };
+    patch.end = { dateTime: new Date(explicitEnd).toISOString(), timeZone: "Asia/Tokyo" };
+  } else if (deadline) {
     const end = new Date(deadline);
     const start = new Date(end.getTime() - 30 * 60 * 1000);
     patch.start = { dateTime: start.toISOString(), timeZone: "Asia/Tokyo" };
@@ -38,6 +42,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
     const data = await res.json();
     if (data.error) return NextResponse.json({ error: data.error.message }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  } catch (e: unknown) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
+}
+
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await getServerSession(authOptions);
+  if (!session?.accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await params;
+  try {
+    await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${session.accessToken as string}` },
+    });
     return NextResponse.json({ ok: true });
   } catch (e: unknown) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

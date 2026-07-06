@@ -17,6 +17,8 @@ export interface Todo {
   projectTaskId?: string;   // WBSタスク紐付け（完了同期）
   gcalEventId?: string;     // Googleカレンダー紐付け
   date?: string;            // 所属日 YYYY-MM-DD (JST)
+  scheduledAt?: string;     // タイムブロック開始（カレンダー配置時刻）
+  durationMin?: number;     // ブロック長（分）
   deferCount?: number;      // 繰越回数
   source?: TodoSource;
   createdAt: string;

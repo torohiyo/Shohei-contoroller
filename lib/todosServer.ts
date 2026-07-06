@@ -15,6 +15,8 @@ export type TodoRow = {
   project_task_id: string | null;
   gcal_event_id: string | null;
   date: string;
+  scheduled_at: string | null;
+  duration_min: number | null;
   defer_count: number;
   source: string;
   created_at: string;
@@ -35,6 +37,8 @@ export function rowToTodo(r: TodoRow): Todo {
     projectTaskId: r.project_task_id ?? undefined,
     gcalEventId: r.gcal_event_id ?? undefined,
     date: r.date,
+    scheduledAt: r.scheduled_at ?? undefined,
+    durationMin: r.duration_min ?? 30,
     deferCount: r.defer_count,
     source: r.source as Todo["source"],
     createdAt: r.created_at,
@@ -53,6 +57,8 @@ export async function insertTodo(params: {
   projectTaskId?: string | null;
   gcalEventId?: string | null;
   date: string;
+  scheduledAt?: string | null;
+  durationMin?: number | null;
   source?: string;
 }): Promise<Todo | null> {
   const { data, error } = await supabase()
@@ -68,6 +74,8 @@ export async function insertTodo(params: {
       project_task_id: params.projectTaskId ?? null,
       gcal_event_id: params.gcalEventId ?? null,
       date: params.date,
+      scheduled_at: params.scheduledAt ?? null,
+      duration_min: params.durationMin ?? 30,
       source: params.source ?? "manual",
     })
     .select()
