@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { listTodos, insertTodo } from "@/lib/todosServer";
+import { listTodos, listTodosRange, insertTodo } from "@/lib/todosServer";
 import { jstToday } from "@/lib/googleToken";
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  if (from && to) return NextResponse.json(await listTodosRange(from, to));
   const date = searchParams.get("date") ?? jstToday();
   const todos = await listTodos(date);
   return NextResponse.json(todos);

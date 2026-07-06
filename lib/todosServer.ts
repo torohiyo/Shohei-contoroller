@@ -92,3 +92,13 @@ export async function listTodos(date: string): Promise<Todo[]> {
     .order("created_at", { ascending: false });
   return ((data ?? []) as TodoRow[]).map(rowToTodo);
 }
+
+export async function listTodosRange(from: string, to: string): Promise<Todo[]> {
+  const { data } = await supabase()
+    .from("todos")
+    .select("*")
+    .gte("date", from)
+    .lte("date", to)
+    .order("created_at", { ascending: false });
+  return ((data ?? []) as TodoRow[]).map(rowToTodo);
+}
