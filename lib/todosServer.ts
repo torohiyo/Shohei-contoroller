@@ -17,6 +17,7 @@ export type TodoRow = {
   date: string;
   scheduled_at: string | null;
   duration_min: number | null;
+  linked_event_id: string | null;
   defer_count: number;
   source: string;
   created_at: string;
@@ -39,6 +40,7 @@ export function rowToTodo(r: TodoRow): Todo {
     date: r.date,
     scheduledAt: r.scheduled_at ?? undefined,
     durationMin: r.duration_min ?? 30,
+    linkedEventId: r.linked_event_id ?? undefined,
     deferCount: r.defer_count,
     source: r.source as Todo["source"],
     createdAt: r.created_at,
@@ -56,6 +58,7 @@ export async function insertTodo(params: {
   projectId?: string | null;
   projectTaskId?: string | null;
   gcalEventId?: string | null;
+  linkedEventId?: string | null;
   date: string;
   scheduledAt?: string | null;
   durationMin?: number | null;
@@ -73,6 +76,7 @@ export async function insertTodo(params: {
       project_id: params.projectId ?? null,
       project_task_id: params.projectTaskId ?? null,
       gcal_event_id: params.gcalEventId ?? null,
+      linked_event_id: params.linkedEventId ?? null,
       date: params.date,
       scheduled_at: params.scheduledAt ?? null,
       duration_min: params.durationMin ?? 30,

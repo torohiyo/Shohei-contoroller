@@ -1,15 +1,18 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Todo, PRIORITY_LABEL } from "@/lib/types";
+import { Todo } from "@/lib/types";
 import { Project } from "@/lib/projectTypes";
+import CaptureChat from "@/components/CaptureChat";
 
-// ゼロ摩擦キャプチャ：1行書く or 喋るだけ。構造化・PJ分類はAIの仕事
+type TodoRich = Todo & { projectName?: string | null; autoPlaced?: boolean };
+
+// ゼロ摩擦キャプチャ：1行書く or 喋るだけ。登録後は対話ポップアップで結果を提示
 export default function CaptureBox({ onCaptured, projects = [] }: { onCaptured: (todo: Todo) => void; projects?: Project[] }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [chat, setChat] = useState<TodoRich | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recRef = useRef<any>(null);
 
@@ -24,15 +27,12 @@ export default function CaptureBox({ onCaptured, projects = [] }: { onCaptured: 
         body: JSON.stringify({ text: t }),
       });
       if (res.ok) {
-        const todo: Todo = await res.json();
+        const todo: TodoRich = await res.json();
+        // projectName が無ければローカルのprojectsから補完
+        if (!todo.projectName && todo.project_id) todo.projectName = projects.find((p) => p.id === todo.project_id)?.name ?? null;
         onCaptured(todo);
         setText("");
-        const dl = todo.deadline
-          ? new Date(todo.deadline).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
-          : "期限なし";
-        const pj = projects.find((p) => p.id === todo.project_id);
-        setConfirm(`✓ ${todo.title}（${dl}・${PRIORITY_LABEL[todo.priority]}${pj ? `・📁${pj.name}のWBSにも登録` : ""}）`);
-        setTimeout(() => setConfirm(null), 4000);
+        setChat(todo);   // 対話ポップアップを開く
       }
     } finally {
       setBusy(false);
@@ -90,7 +90,7 @@ export default function CaptureBox({ onCaptured, projects = [] }: { onCaptured: 
           {busy ? "解釈中…" : "追加"}
         </button>
       </div>
-      {confirm && <p className="text-xs text-emerald-600 mt-1.5 px-1 font-medium">{confirm}</p>}
+      {chat && <CaptureChat todo={chat} onClose={() => setChat(null)} onChanged={() => onCaptured(chat)} />}
     </div>
   );
 }

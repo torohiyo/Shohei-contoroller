@@ -15,7 +15,8 @@ export interface Todo {
   firstStep?: string;       // AIが分解した「最初の一歩」
   project_id?: string;
   projectTaskId?: string;   // WBSタスク紐付け（完了同期）
-  gcalEventId?: string;     // Googleカレンダー紐付け
+  gcalEventId?: string;     // Googleカレンダー紐付け（自分のブロック）
+  linkedEventId?: string;   // 既存GCal予定への付随タスク紐付け
   date?: string;            // 所属日 YYYY-MM-DD (JST)
   scheduledAt?: string;     // タイムブロック開始（カレンダー配置時刻）
   durationMin?: number;     // ブロック長（分）

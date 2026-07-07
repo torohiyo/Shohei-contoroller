@@ -5,7 +5,7 @@ import { sendPush } from "@/lib/push";
 import { getServerGoogleToken, jstToday } from "@/lib/googleToken";
 import { rowToTodo, TodoRow, insertTodo } from "@/lib/todosServer";
 import { scoreTodo } from "@/lib/nowPick";
-import { CATEGORY_LABEL, Category } from "@/lib/types";
+import { fetchBusy, findFreeSlot, minToIso, createTaskEvent } from "@/lib/autoplace";
 import webpush from "web-push";
 
 export const maxDuration = 60;
@@ -76,33 +76,24 @@ export async function GET(req: Request) {
   const now = new Date();
   const top3 = [...todos].sort((a, b) => scoreTodo(b, now) - scoreTodo(a, now)).slice(0, 3);
 
-  // ④ トップ3をGoogleカレンダーに書込（未連携のみ）— 朝必ず見る場所に出す
+  // ④ 【ルール】未配置の全タスクをカレンダーの空き時間へ配置（付随タスクは除く）
   const gToken = await getServerGoogleToken();
   if (gToken) {
-    for (const t of top3) {
-      if (t.gcalEventId) continue;
-      const isWork = t.category === "work";
-      const label = isWork ? t.title : (CATEGORY_LABEL[t.category as Category] ?? "タスク");
-      const body = t.deadline
-        ? {
-            summary: `[task] ${label}`,
-            start: { dateTime: new Date(new Date(t.deadline).getTime() - 30 * 60000).toISOString(), timeZone: "Asia/Tokyo" },
-            end: { dateTime: new Date(t.deadline).toISOString(), timeZone: "Asia/Tokyo" },
-          }
-        : {
-            summary: `[task] ${label}`,
-            start: { date: today },
-            end: { date: jstToday(1) },
-          };
-      try {
-        const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${gToken}`, "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        const ev = await res.json();
-        if (ev.id) await db.from("todos").update({ gcal_event_id: ev.id }).eq("id", t.id);
-      } catch { /* カレンダー失敗でも配信は続行 */ }
+    const busy = await fetchBusy(gToken, today); // [task]予定も含む
+    for (const t of todos) {
+      if (t.scheduledAt || t.gcalEventId || t.linkedEventId) continue;
+      const dur = t.durationMin ?? 30;
+      let slot = findFreeSlot(busy, dur, 9 * 60);
+      if (slot === null) {
+        if (t.deadline && t.deadline.slice(0, 10) === today) {
+          const dm = new Date(new Date(t.deadline).getTime() + 9 * 3600_000);
+          slot = Math.max(9 * 60, dm.getUTCHours() * 60 + dm.getUTCMinutes() - dur);
+        } else { slot = 9 * 60; }
+      }
+      const startIso = minToIso(today, slot);
+      const evId = await createTaskEvent(gToken, t.title, startIso, minToIso(today, slot + dur));
+      await db.from("todos").update({ scheduled_at: startIso, gcal_event_id: evId }).eq("id", t.id);
+      busy.push({ start: slot, end: slot + dur }); busy.sort((a, b) => a.start - b.start);
     }
   }
 

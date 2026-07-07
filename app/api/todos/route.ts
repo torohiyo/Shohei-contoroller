@@ -41,6 +41,7 @@ export async function POST(req: Request) {
     projectId: body.project_id ?? body.projectId ?? null,
     projectTaskId: body.projectTaskId ?? null,
     gcalEventId: body.gcalEventId ?? null,
+    linkedEventId: body.linkedEventId ?? null,
     date: body.date ?? jstToday(),
     scheduledAt: body.scheduledAt ?? null,
     durationMin: body.durationMin ?? null,

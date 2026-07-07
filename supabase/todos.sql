@@ -25,6 +25,8 @@ create table if not exists public.todos (
 -- 既にtodosを作成済みの場合向け（冪等）
 alter table public.todos add column if not exists scheduled_at timestamptz;
 alter table public.todos add column if not exists duration_min int not null default 30;
+alter table public.todos add column if not exists linked_event_id text;   -- GCal予定への付随タスク紐付け
+create index if not exists todos_linked_event_idx on public.todos (linked_event_id);
 create index if not exists todos_date_status_idx on public.todos (date, status);
 create index if not exists todos_project_task_idx on public.todos (project_task_id);
 

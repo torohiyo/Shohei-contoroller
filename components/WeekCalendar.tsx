@@ -67,6 +67,9 @@ export default function WeekCalendar({
   const [eventsByDay, setEventsByDay] = useState<Record<string, Ev[]>>({});
   const [tasksByDay, setTasksByDay] = useState<Record<string, Todo[]>>({});
   const [nowMin, setNowMin] = useState(() => new Date().getHours() * 60 + new Date().getMinutes());
+  const [attach, setAttach] = useState<{ ev: Ev; dayIso: string } | null>(null);
+  const [attachTitle, setAttachTitle] = useState("");
+  const [hover, setHover] = useState<{ ev: Ev; tasks: Todo[]; x: number; y: number } | null>(null);
   const todayIso = iso(new Date());
 
   useEffect(() => {
@@ -101,6 +104,22 @@ export default function WeekCalendar({
   }, [days]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
+
+  // 付随タスクを追加（予定に紐付け・締切=予定開始）
+  const addLinked = useCallback(async () => {
+    if (!attach || !attachTitle.trim()) return;
+    const title = attachTitle.trim();
+    setAttachTitle("");
+    await fetch("/api/todos", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, category: "work", priority: "high", date: attach.dayIso, deadline: attach.ev.start, linkedEventId: attach.ev.id }),
+    });
+    load();
+  }, [attach, attachTitle, load]);
+
+  const toggleLinked = useCallback((t: Todo) => {
+    fetch(`/api/todos/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: t.status === "completed" ? "pending" : "completed" }) }).then(() => load());
+  }, [load]);
 
   return (
     <div className="bg-white rounded-xl shadow-sm overflow-hidden">
@@ -147,16 +166,23 @@ export default function WeekCalendar({
                   style={{ top: i * (PX_PER_HOUR / 2), height: PX_PER_HOUR / 2 }} />
               ))}
 
-              {/* GCal予定（薄い文脈・レーン配置） */}
+              {/* GCal予定（ダブルクリックで青＋付随タスク、ホバーで一覧） */}
               {laid.map(({ ev, lane, lanes }) => {
                 const top = Math.max(0, yOf(minOf(ev.start)));
                 const h = Math.max(11, (minOf(ev.end) - minOf(ev.start)) * PX_PER_MIN);
                 const w = 100 / lanes;
+                const linked = tasks.filter((t) => t.linkedEventId === ev.id);
+                const active = linked.length > 0;
                 return (
                   <div key={ev.id} title={ev.title}
-                    className="absolute bg-gray-100 border-l-2 border-gray-300 rounded-sm px-0.5 overflow-hidden pointer-events-none"
+                    onDoubleClick={() => setAttach({ ev, dayIso: dIso })}
+                    onMouseEnter={(e) => active && setHover({ ev, tasks: linked, x: e.clientX, y: e.clientY })}
+                    onMouseLeave={() => setHover(null)}
+                    className={`absolute rounded-sm px-0.5 overflow-hidden cursor-pointer border-l-2 ${active ? "bg-blue-500 border-blue-700" : "bg-gray-100 border-gray-300 hover:bg-gray-200"}`}
                     style={{ top, height: h, left: `${lane * w}%`, width: `calc(${w}% - 1px)` }}>
-                    <p className="text-[8px] leading-[9px] text-gray-500 font-medium truncate">{ev.title}</p>
+                    <p className={`text-[8px] leading-[9px] font-medium truncate ${active ? "text-white" : "text-gray-500"}`}>
+                      {active ? `●${linked.length} ` : ""}{ev.title}
+                    </p>
                   </div>
                 );
               })}
@@ -198,6 +224,51 @@ export default function WeekCalendar({
           );
         })}
       </div>
+
+      {/* ホバー：予定の付随タスク一覧 */}
+      {hover && (
+        <div className="fixed z-40 pointer-events-none bg-white rounded-lg shadow-xl border border-gray-200 p-2 w-56"
+          style={{ left: Math.min(hover.x + 8, (typeof window !== "undefined" ? window.innerWidth : 800) - 240), top: hover.y + 8 }}>
+          <p className="text-[11px] font-bold text-blue-600 truncate mb-1">📌 {hover.ev.title}</p>
+          <ul className="space-y-0.5">
+            {hover.tasks.map((t) => (
+              <li key={t.id} className={`text-[11px] flex items-center gap-1 ${t.status === "completed" ? "text-gray-300 line-through" : "text-gray-700"}`}>
+                <span>{t.status === "completed" ? "✓" : "・"}</span>{t.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* ダブルクリック：付随タスク編集シート */}
+      {attach && (
+        <div className="fixed inset-0 bg-black/30 z-40 flex items-end" onClick={() => setAttach(null)}>
+          <div className="bg-white w-full max-w-5xl mx-auto rounded-t-2xl p-4 pb-8" onClick={(e) => e.stopPropagation()}>
+            <p className="text-sm font-bold text-blue-600 mb-0.5">📌 {attach.ev.title}</p>
+            <p className="text-[11px] text-gray-400 mb-3">{fmt(attach.ev.start)}–{fmt(attach.ev.end)} の付随タスク</p>
+            <div className="space-y-1 mb-3 max-h-40 overflow-y-auto">
+              {(tasksByDay[attach.dayIso] ?? []).filter((t) => t.linkedEventId === attach.ev.id).map((t) => (
+                <button key={t.id} onClick={() => toggleLinked(t)} className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-lg hover:bg-gray-50">
+                  <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${t.status === "completed" ? "bg-emerald-500 border-emerald-500" : "border-gray-300"}`}>
+                    {t.status === "completed" && <span className="text-white text-[9px]">✓</span>}
+                  </span>
+                  <span className={`text-sm ${t.status === "completed" ? "text-gray-400 line-through" : "text-gray-800"}`}>{t.title}</span>
+                </button>
+              ))}
+              {(tasksByDay[attach.dayIso] ?? []).filter((t) => t.linkedEventId === attach.ev.id).length === 0 && (
+                <p className="text-xs text-gray-300 px-2 py-1">まだ付随タスクはありません</p>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input autoFocus value={attachTitle} onChange={(e) => setAttachTitle(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) addLinked(); }}
+                placeholder="この予定までにやること（例：資料を印刷）"
+                className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2.5 outline-none focus:border-blue-400" />
+              <button onClick={addLinked} disabled={!attachTitle.trim()} className="bg-blue-600 text-white text-sm font-bold rounded-xl px-4 disabled:opacity-30">追加</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { authOptions } from "@/lib/auth";
 import OpenAI from "openai";
 import { supabase } from "@/lib/db";
 import { insertTodo } from "@/lib/todosServer";
-import { jstToday } from "@/lib/googleToken";
+import { jstToday, getServerGoogleToken } from "@/lib/googleToken";
+import { fetchBusy, findFreeSlot, minToIso, createTaskEvent } from "@/lib/autoplace";
 
 export const maxDuration = 30;
 
@@ -106,5 +107,41 @@ ${projectList || "(なし)"}
     source: "capture",
   });
   if (!todo) return NextResponse.json({ error: "insert failed" }, { status: 500 });
-  return NextResponse.json(todo);
+
+  const projectName = (projects ?? []).find((p) => p.id === validProject)?.name ?? null;
+
+  // 【ルール】全てのタスクは必ずカレンダーに紐づく。空きがあればそこ、無ければ締切前、それも無ければ現在以降に配置。
+  let scheduledAt: string | null = null;
+  let gcalEventId: string | null = null;
+  try {
+    const gToken = await getServerGoogleToken();
+    if (gToken) {
+      const dayIso = jstToday();
+      const nowJst = new Date(Date.now() + 9 * 3600_000);
+      const nowMin = nowJst.getUTCHours() * 60 + nowJst.getUTCMinutes() + 5;
+      const busy = await fetchBusy(gToken, dayIso);
+      let slot = findFreeSlot(busy, 30, nowMin);
+      if (slot === null) slot = findFreeSlot(busy, 30, 9 * 60);
+      if (slot === null) {
+        if (parsed.deadline && parsed.deadline.slice(0, 10) === dayIso) {
+          const dm = new Date(new Date(parsed.deadline).getTime() + 9 * 3600_000);
+          slot = Math.max(nowMin, dm.getUTCHours() * 60 + dm.getUTCMinutes() - 30);
+        } else {
+          slot = Math.min(nowMin, 21 * 60 - 30);
+        }
+      }
+      const startIso = minToIso(dayIso, slot);
+      const endIso = minToIso(dayIso, slot + 30);
+      gcalEventId = await createTaskEvent(gToken, parsed.title, startIso, endIso);
+      scheduledAt = startIso;
+      await supabase().from("todos").update({
+        scheduled_at: startIso, duration_min: 30, gcal_event_id: gcalEventId,
+      }).eq("id", todo.id);
+    }
+  } catch { /* 配置に失敗してもタスクは残す */ }
+
+  return NextResponse.json({
+    ...todo, scheduledAt: scheduledAt ?? undefined, durationMin: 30,
+    gcalEventId: gcalEventId ?? undefined, projectName, autoPlaced: !!scheduledAt,
+  });
 }
