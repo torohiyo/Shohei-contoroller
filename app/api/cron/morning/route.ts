@@ -44,11 +44,18 @@ export async function GET(req: Request) {
   const today = jstToday();
   const db = supabase();
 
-  // ① 繰越：昨日以前のpendingを今日へ（deferCount+1）
-  const { data: stale } = await db.from("todos").select("id, defer_count").eq("status", "pending").lt("date", today);
+  // ① 繰越：昨日以前のpendingを今日へ（deferCount+1）。古い配置は解除して④で再配置させる
+  const gTokenEarly = await getServerGoogleToken();
+  const { data: stale } = await db.from("todos").select("id, defer_count, gcal_event_id").eq("status", "pending").lt("date", today);
   let rolled = 0;
   for (const t of stale ?? []) {
-    await db.from("todos").update({ date: today, defer_count: (t.defer_count ?? 0) + 1 }).eq("id", t.id);
+    // 昨日のGCal[task]予定は消す（今日に置き直すため）
+    if (t.gcal_event_id && gTokenEarly) {
+      await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${t.gcal_event_id}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${gTokenEarly}` },
+      }).catch(() => {});
+    }
+    await db.from("todos").update({ date: today, defer_count: (t.defer_count ?? 0) + 1, scheduled_at: null, gcal_event_id: null }).eq("id", t.id);
     rolled++;
   }
 
@@ -90,8 +97,10 @@ export async function GET(req: Request) {
           slot = Math.max(9 * 60, dm.getUTCHours() * 60 + dm.getUTCMinutes() - dur);
         } else { slot = 9 * 60; }
       }
+      slot = Math.min(Math.max(slot, 9 * 60), 21 * 60 - dur);
       const startIso = minToIso(today, slot);
       const evId = await createTaskEvent(gToken, t.title, startIso, minToIso(today, slot + dur));
+      if (!evId) continue; // GCal作成失敗時は未配置のまま（次回再試行）
       await db.from("todos").update({ scheduled_at: startIso, gcal_event_id: evId }).eq("id", t.id);
       busy.push({ start: slot, end: slot + dur }); busy.sort((a, b) => a.start - b.start);
     }

@@ -62,10 +62,16 @@ ${projectList || "(なし)"}
     return NextResponse.json({ error: "AIの解釈に失敗しました" }, { status: 500 });
   }
 
-  const validProject = (projects ?? []).some((x) => x.id === p.project_id) ? p.project_id : null;
+  // AIがキーを落としても現状維持（データ消失防止）。「消す」意図が明示された時だけクリア。
+  const wantsClear = /消|外|削除|なし|クリア|取り消/.test(text);
+  const hasDeadlineKey = Object.prototype.hasOwnProperty.call(p, "deadline");
+  const hasProjectKey = Object.prototype.hasOwnProperty.call(p, "project_id");
+  const validProject = hasProjectKey
+    ? ((projects ?? []).some((x) => x.id === p.project_id) ? p.project_id : (wantsClear ? null : cur.project_id ?? null))
+    : (cur.project_id ?? null);
   const patch: Record<string, unknown> = {
     title: p.title || cur.title,
-    deadline: p.deadline,
+    deadline: hasDeadlineKey ? (p.deadline ?? (wantsClear ? null : cur.deadline ?? null)) : (cur.deadline ?? null),
     priority: ["high", "medium", "low"].includes(p.priority) ? p.priority : cur.priority,
     category: ["work", "home", "training", "english", "hobby", "other"].includes(p.category) ? p.category : cur.category,
     project_id: validProject,

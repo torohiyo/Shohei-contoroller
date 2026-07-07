@@ -125,18 +125,21 @@ ${projectList || "(なし)"}
       if (slot === null) {
         if (parsed.deadline && parsed.deadline.slice(0, 10) === dayIso) {
           const dm = new Date(new Date(parsed.deadline).getTime() + 9 * 3600_000);
-          slot = Math.max(nowMin, dm.getUTCHours() * 60 + dm.getUTCMinutes() - 30);
+          slot = dm.getUTCHours() * 60 + dm.getUTCMinutes() - 30;
         } else {
-          slot = Math.min(nowMin, 21 * 60 - 30);
+          slot = nowMin;
         }
       }
+      slot = Math.min(Math.max(slot, 9 * 60), 21 * 60 - 30); // 9:00〜20:30 にクランプ
       const startIso = minToIso(dayIso, slot);
       const endIso = minToIso(dayIso, slot + 30);
       gcalEventId = await createTaskEvent(gToken, parsed.title, startIso, endIso);
-      scheduledAt = startIso;
-      await supabase().from("todos").update({
-        scheduled_at: startIso, duration_min: 30, gcal_event_id: gcalEventId,
-      }).eq("id", todo.id);
+      if (gcalEventId) {  // GCal作成成功時のみ配置扱い
+        scheduledAt = startIso;
+        await supabase().from("todos").update({
+          scheduled_at: startIso, duration_min: 30, gcal_event_id: gcalEventId,
+        }).eq("id", todo.id);
+      }
     }
   } catch { /* 配置に失敗してもタスクは残す */ }
 
