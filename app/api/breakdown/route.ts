@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import OpenAI from "openai";
 import { supabase } from "@/lib/db";
+import { FAST_MODEL } from "@/lib/ai";
 
 export const maxDuration = 30;
 
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
   });
 
   const res = await client.chat.completions.create({
-    model: "google/gemini-2.0-flash-001",
+    model: FAST_MODEL,
     messages: [{
       role: "user",
       content: `タスク「${title}」${note ? `（メモ: ${note}）` : ""}を、着手のハードルが極限まで低い順に3ステップに分解して。

@@ -6,6 +6,7 @@ import { supabase } from "@/lib/db";
 import { insertTodo } from "@/lib/todosServer";
 import { jstToday, getServerGoogleToken } from "@/lib/googleToken";
 import { fetchBusy, findFreeSlot, minToIso, createTaskEvent } from "@/lib/autoplace";
+import { FAST_MODEL } from "@/lib/ai";
 
 export const maxDuration = 30;
 
@@ -60,7 +61,7 @@ ${projectList || "(なし)"}
   };
   try {
     const res = await client.chat.completions.create({
-      model: "google/gemini-2.0-flash-001",
+      model: FAST_MODEL,
       messages: [{ role: "user", content: prompt }],
       temperature: 0.1,
       response_format: { type: "json_object" },
