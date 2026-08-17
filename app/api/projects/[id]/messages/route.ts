@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/db";
 import OpenAI from "openai";
+import { FAST_MODEL } from "@/lib/ai";
 
 export const maxDuration = 60;
 
@@ -77,7 +78,7 @@ ${ctx?.summary ? `\n現在のコンテキスト:\n${ctx.summary}` : ""}
 deadlineは会話から読み取れる場合はISO形式(YYYY-MM-DD)で設定し、不明な場合はnullにしてください。`;
 
   const completion = await client.chat.completions.create({
-    model: "google/gemini-2.0-flash-001",
+    model: FAST_MODEL,
     messages: [
       { role: "system", content: systemPrompt },
       ...messages.map((m: { role: string; content: string }) => ({

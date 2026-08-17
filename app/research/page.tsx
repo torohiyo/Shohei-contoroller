@@ -5,6 +5,14 @@ import { useSession, signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+interface RawArticle {
+  title: string;
+  description: string;
+  link: string;
+  pubDate: string;
+  source: string;
+}
+
 interface ResearchRecord {
   id: string;
   created_at: string;
@@ -12,9 +20,34 @@ interface ResearchRecord {
   key_topics: string[];
   tweet_count: number;
   discord_sent: boolean;
+  raw_tweets?: RawArticle[];
 }
 
 const SOURCES = ["CoinDesk", "CoinTelegraph", "The Block", "Decrypt", "Bitcoin Mag"];
+
+// Parse "[1]", "[1,2]", "[1, 2, 3]" — returns array of 1-indexed citation numbers found
+function extractCitations(token: string): number[] | null {
+  const m = token.match(/^\[(\d+(?:\s*,\s*\d+)*)\]$/);
+  if (!m) return null;
+  return m[1].split(",").map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n));
+}
+
+// Split summary into a flat list of {kind: 'text'|'cite', value} for inline rendering
+function tokenizeSummary(text: string): Array<{ kind: "text"; value: string } | { kind: "cite"; nums: number[] }> {
+  const parts: Array<{ kind: "text"; value: string } | { kind: "cite"; nums: number[] }> = [];
+  const regex = /\[\d+(?:\s*,\s*\d+)*\]/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) parts.push({ kind: "text", value: text.slice(last, m.index) });
+    const nums = extractCitations(m[0]);
+    if (nums) parts.push({ kind: "cite", nums });
+    else parts.push({ kind: "text", value: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ kind: "text", value: text.slice(last) });
+  return parts;
+}
 
 function ResearchContent() {
   const { data: session, status } = useSession();
@@ -24,6 +57,7 @@ function ResearchContent() {
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [activeCite, setActiveCite] = useState<number[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {

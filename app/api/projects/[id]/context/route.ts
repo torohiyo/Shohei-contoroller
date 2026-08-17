@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/db";
 import OpenAI from "openai";
+import { FAST_MODEL } from "@/lib/ai";
 
 export const maxDuration = 60;
 
@@ -59,7 +60,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       .join("\n");
 
     const completion = await client.chat.completions.create({
-      model: "google/gemini-2.0-flash-001",
+      model: FAST_MODEL,
       messages: [
         {
           role: "system",

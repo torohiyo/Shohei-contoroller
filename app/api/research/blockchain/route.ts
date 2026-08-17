@@ -80,7 +80,7 @@ async function runResearch() {
   }
 
   const articleBlock = allItems
-    .map((item) => `[${item.source}] ${item.title}\n${item.description}`)
+    .map((item, i) => `[${i + 1}] (${item.source}) ${item.title}\n${item.description}`)
     .join("\n\n---\n\n");
 
   let raw = "";
@@ -91,13 +91,15 @@ async function runResearch() {
     });
     const completion = await openai.chat.completions.create({
       model: "anthropic/claude-sonnet-4.5",
-      max_tokens: 1500,
+      max_tokens: 2000,
       messages: [{
         role: "user",
-        content: `以下はCoinDesk・CoinTelegraph・The Block・Decrypt・Bitcoin Magazineの最新ブロックチェーンニュースです。
+        content: `以下はCoinDesk・CoinTelegraph・The Block・Decrypt・Bitcoin Magazineの最新ブロックチェーンニュースです。各記事には [番号] が振ってあります。
+
 日本語で以下を行い、必ずJSONのみで回答してください：
 
 1. 主要なトレンドと注目ニュースの要約（3〜5段落）
+   **重要**: 各文の根拠となる記事の番号を必ず角括弧で文末に挿入してください。例：「ビットコインは10万ドルを突破した [3][7]。」「Ethereum L2の取引量が急増している [12]。」複数記事が根拠なら [3,7] や [3][7] 両方OK。
 2. 最重要キーワード・トピック5個
 
 ニュース:
@@ -105,7 +107,7 @@ ${articleBlock}
 
 JSON形式:
 {
-  "summary": "...",
+  "summary": "...（引用番号入りの要約）",
   "key_topics": ["topic1", "topic2", "topic3", "topic4", "topic5"]
 }`,
       }],
@@ -132,7 +134,7 @@ JSON形式:
 
   const { data: record, error: insertError } = await supabase()
     .from("blockchain_research")
-    .insert({ summary, key_topics: keyTopics, tweet_count: allItems.length, raw_tweets: allItems.slice(0, 20) })
+    .insert({ summary, key_topics: keyTopics, tweet_count: allItems.length, raw_tweets: allItems })
     .select()
     .single();
 

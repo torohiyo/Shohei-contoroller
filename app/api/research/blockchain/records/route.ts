@@ -9,7 +9,7 @@ export async function GET() {
 
   const { data: records } = await supabase()
     .from("blockchain_research")
-    .select("id, created_at, summary, key_topics, tweet_count, discord_sent")
+    .select("id, created_at, summary, key_topics, tweet_count, discord_sent, raw_tweets")
     .order("created_at", { ascending: false })
     .limit(20);
 
